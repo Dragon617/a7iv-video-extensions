@@ -29,14 +29,16 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'build/host-deps'))
 sys.path.insert(0, str(ROOT / 'tools/hs4k/cp/recovery'))
 sys.path.insert(0, str(ROOT / 'tools/hs4k/tests'))
+sys.path.insert(0, str(ROOT / 'tools/memdbg'))
 
 from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, arm_const as arm
 from verify_r10_candidate import B, C, MODE_PLAN, WIRES, CONSTRUCTOR_ARGS, load_cp_uc
+import inject_ddx_5002 as ddx_codec
 
 CP_DIR = ROOT / 'build/dev/cp-hs58k'
 OUT_DIR = ROOT / 'build/analysis/hs58k-final'
 BASE = 0x108000
-EXPECTED_BUILD = '0x4b3236ea'
+EXPECTED_BUILD = '0x4b3236eb'
 EXPECTED_TUNE = (420, 3428, 0, 448, 1, 783, 1630, 0x000c2503)
 EXPECTED_ZAF_SHA = '17cd8685ac37440e36f8232661155453a19af353d9b40ebab0f10403eafb3921'
 
@@ -293,6 +295,9 @@ def run_full_suite(cp_dir: Path = CP_DIR):
     uc.hook_del(h_slvs)
     h_native = uc.hook_add(UC_HOOK_CODE, native)
 
+    # 5. Real 0x0882 1:1 SplitEE DDX verification (actual 0x7D9EA6 hook, real idx0 tables)
+    ddx_report = verify_0882_ddx(cp_dir)
+
     if has_rx1:
         # RXE5v001 zero-extra-MMIO ring check
         uc.mem_write(0x1567c00, bytes(512))
@@ -323,10 +328,208 @@ def run_full_suite(cp_dir: Path = CP_DIR):
         'arfocus_0821_neg': {k: fm_0821[k] for k in ('src_144', 'dst2_136', 'dst_152')},
         'arfocus_0880_neg': {k: fm_0880[k] for k in ('src_144', 'dst2_136', 'dst_152')},
         'slvsec_esd_guard': {'0x0882': ev_882, '0x0821_neg': ev_821},
+        'ddx_0882': ddx_report,
     }
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     (OUT_DIR / 'verification_final.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf8')
     return report
+
+
+def verify_0882_ddx(cp_dir: Path) -> dict:
+    """Exercise linked 0x7D9EA6 / 0x7DDA94 / 0x7DA8B2 hooks on real factory/user idx0 tables."""
+    mu, meta, _, syms = load_cp_uc(cp_dir)
+    mu.mem_map(0x01800000, 0x00400000)
+    mu.mem_map(0x02100000, 0x00F00000)
+    mu.reg_write(arm.UC_ARM_REG_C1_C0_2, 0xF00000)
+    mu.reg_write(arm.UC_ARM_REG_FPEXC, 0x40000000)
+
+    stop, sp = 0x0207F000, 0x02060000
+    factory_obj, user_obj = 0x012762A4, 0x01278394
+    state_va, state_bytes = 0x02680000, 44888
+    ddx5002_va = state_va + state_bytes - 88
+    ddx58k_va = ddx5002_va - 112
+    heap = [0x02700000]
+    allocs, frees, cache_cleans, loader_calls, dma_calls = [], [], [], [], []
+    native_loader = [False]
+
+    def put(addr, *vals):
+        mu.mem_write(addr, struct.pack('<' + 'I' * len(vals), *vals))
+
+    def get(addr):
+        return struct.unpack('<I', mu.mem_read(addr, 4))[0]
+
+    def read(addr, n):
+        return bytes(mu.mem_read(addr, n))
+
+    def ret(val=0):
+        mu.reg_write(arm.UC_ARM_REG_R0, val & 0xFFFFFFFF)
+        mu.reg_write(arm.UC_ARM_REG_PC, mu.reg_read(arm.UC_ARM_REG_LR))
+
+    mu.mem_write(state_va, bytes(state_bytes))
+    put(state_va + 56, state_bytes)
+    put(syms['k60_stream_bound'], state_va)
+
+    def on_code(u, pc, _sz, _ud):
+        r0, r1, r2, r3 = (u.reg_read(getattr(arm, f'UC_ARM_REG_R{i}')) for i in range(4))
+        is_thumb = bool(u.reg_read(arm.UC_ARM_REG_CPSR) & 0x20)
+        cur_sp = u.reg_read(arm.UC_ARM_REG_SP)
+        if pc == 0x580498:
+            assert not is_thumb and (cur_sp % 8) == 0
+            p = heap[0]
+            heap[0] = (heap[0] + r0 + 7) & ~7
+            allocs.append((p, r0))
+            ret(p)
+        elif pc == 0x580538:
+            assert not is_thumb and (cur_sp % 8) == 0
+            frees.append(r0)
+            ret(0)
+        elif pc == 0x56DED8:
+            assert not is_thumb and (cur_sp % 8) == 0
+            cache_cleans.append((r0, r1))
+            ret(0)
+        elif pc == 0x7DC8EE:
+            assert is_thumb and (cur_sp % 8) == 0
+            ret(0x33445566)
+        elif native_loader[0] and pc in (
+            0x6DDBDA, 0x551674, 0x6DDCE2, 0x521F90,
+            0x551EDC, 0x316390, 0x6DDCFC, 0x7D8A06, 0x6DDC98,
+        ):
+            ret(0)
+        elif native_loader[0] and pc == 0x6DDAA2:
+            ret(0x02650000)
+        elif native_loader[0] and pc == 0x24D4EC:
+            dma_calls.append((r0, r1, r2, r3))
+            ret(0)
+        elif pc == 0x7D9472 and not native_loader[0]:
+            loader_calls.append((read(r2, 32), read(r3, 12)))
+            ret(0x89ABCDEF)
+
+    for addr in (
+        0x580498, 0x580538, 0x56DED8, 0x7DC8EE, 0x7D9472,
+        0x6DDBDA, 0x551674, 0x6DDCE2, 0x521F90, 0x551EDC,
+        0x316390, 0x6DDCFC, 0x7D8A06, 0x6DDAA2, 0x6DDC98, 0x24D4EC,
+    ):
+        mu.hook_add(UC_HOOK_CODE, on_code, begin=addr, end=addr)
+
+    def run_at(va, args=(), end=stop):
+        for i, v in enumerate(args[:4]):
+            mu.reg_write(getattr(arm, f'UC_ARM_REG_R{i}'), v & 0xFFFFFFFF)
+        mu.reg_write(arm.UC_ARM_REG_SP, sp)
+        mu.reg_write(arm.UC_ARM_REG_LR, end | 1)
+        mu.emu_start(va | 1, end, count=10_000_000)
+        assert mu.reg_read(arm.UC_ARM_REG_PC) == end
+        assert mu.reg_read(arm.UC_ARM_REG_SP) == sp
+        return mu.reg_read(arm.UC_ARM_REG_R0)
+
+    sources = ddx_codec.load_sources()
+    f_raw, u_raw = sources[0].table(0), sources[1].table(0)
+    f_pts, u_pts = ddx_codec.decode_ddx(f_raw), ddx_codec.decode_ddx(u_raw)
+    mu.mem_write(0x02200000, f_raw)
+    mu.mem_write(0x02280000, u_raw)
+    for obj, buf, length in ((factory_obj, 0x02200000, len(f_raw)), (user_obj, 0x02280000, len(u_raw))):
+        put(obj + 8, buf)
+        put(obj + 16, 25, 51)
+        put(obj + 2424, 0, length)
+        put(obj + 0x20E8, 0)
+
+    windows_0882 = {1: (448, 702, 3168, 3256), 2: (2936, 702, 3296, 3256)}
+    oracle = {}
+    for side, (x0, y0, ww, hh) in windows_0882.items():
+        oracle[side] = []
+        for pts in (f_pts, u_pts):
+            cropped = sorted((x - x0, y - y0) for x, y in pts if x0 <= x < x0 + ww and y0 <= y < y0 + hh)
+            logical = ddx_codec.encode_ddx(cropped)
+            dma = ddx_codec.pad_sentinels(logical, 16)
+            oracle[side].append((len(logical), len(dma), dma))
+
+    desc, win, info = 0x02610000, 0x02620000, 0x02630000
+
+    def invoke(mode, side, win_xywh, flags=None, key=0x12C12C02):
+        mu.mem_write(desc, struct.pack('<5I6H', key, 0x01900000, 0x01956C10, 0, 0, *([0] * 6)))
+        mu.mem_write(info, struct.pack('<IB', mode, side if flags is None else flags))
+        x, y, ww, hh = win_xywh
+        mu.mem_write(win, struct.pack('<HHii', hh, ww, y, x))
+        mu.reg_write(arm.UC_ARM_REG_R6, info)
+        return run_at(0x7D9EA6, (0x01275F00, 0x02640000, desc, win), end=0x7D9EAA)
+
+    # 1) Build & verify Left (side=1, idx=27) and Right (side=2, idx=28) byte-for-byte
+    side_summary = {}
+    for side in (1, 2):
+        assert invoke(0x0882, side, windows_0882[side]) == 0x89ABCDEF
+        d = struct.unpack('<5I6H', loader_calls[-1][0])
+        exp_idx = 26 + side
+        assert d[0] == ((exp_idx << 20) | (exp_idx << 8) | 2), hex(d[0])
+        (fl, fdma, fbytes), (ul, udma, ubytes) = oracle[side]
+        assert d[3:5] == (fl, ul), (d[3:5], (fl, ul))
+        x0, y0, ww, hh = windows_0882[side]
+        assert d[5:] == (0, x0, y0, ww, hh, 1), d[5:]
+        assert read(d[1], fdma) == fbytes
+        assert read(d[2], udma) == ubytes
+        side_summary[f'side{side}'] = {
+            'key': hex(d[0]), 'window': [x0, y0, ww, hh],
+            'factory_logical': fl, 'factory_dma': fdma,
+            'user_logical': ul, 'user_dma': udma,
+            'attr': d[5], 'rm': d[10],
+        }
+    assert len(allocs) == 2 and len(frees) == 0 and len(cache_cleans) == 2
+
+    # 2) Frame-2 cache hits: zero extra allocs/cache cleans
+    for side in (1, 2):
+        assert invoke(0x0882, side, windows_0882[side]) == 0x89ABCDEF
+    assert len(allocs) == 2 and len(cache_cleans) == 2
+    inval_epoch, select_hits, last_err = struct.unpack('<3I', read(ddx58k_va, 12))
+    assert (select_hits, last_err) == (4, 0), (inval_epoch, select_hits, last_err)
+
+    # 3) Coexistence: 0x5002 still works in the same image without colliding
+    assert invoke(0x5002, 1, (0, 0, 2024, 2344)) == 0x89ABCDEF
+    d5002 = struct.unpack('<5I6H', loader_calls[-1][0])
+    assert d5002[0] == ((25 << 20) | (25 << 8) | 2) and d5002[5] == 0x10 and d5002[10] == 54
+
+    # 4) Negative controls: stock modes, wrong flags, disabled key, unaligned x, mismatched window
+    for mode, side, wxywh, fl, key in (
+        (0x0880, 1, (0, 366, 3816, 3958), 1, 0x12C12C02),
+        (0x0821, 1, (1168, 1022, 2664, 2644), 1, 0x12C12C02),
+        (0x0882, 1, windows_0882[1], 0x18, 0x12C12C02),
+        (0x0882, 1, windows_0882[1], 1, 0xFFFF),
+        (0x0882, 1, (449, 702, 3168, 3256), 1, 0x12C12C02),
+        (0x0882, 1, (452, 702, 3168, 3256), 1, 0x12C12C02),
+    ):
+        before = struct.pack('<5I6H', key, 0x01900000, 0x01956C10, 0, 0, *([0] * 6))
+        invoke(mode, side, wxywh, flags=fl, key=key)
+        assert loader_calls[-1][0] == before, (hex(mode), side, fl, hex(key))
+
+    # 5) Real native 0x7D9472 direct DMA & cache hit replay
+    native_loader[0] = True
+    cache = 0x01275F00
+    mu.mem_write(cache, bytes(48))
+    put(cache, 0xFFFF)
+    put(cache + 40, 1, 0x1234)
+    put(0x02640000 + 4, 0xF3510000)
+    invoke(0x0882, 1, windows_0882[1])
+    assert len(dma_calls) == 1 and get(cache) == ((27 << 20) | (27 << 8) | 2)
+    invoke(0x0882, 1, windows_0882[1])
+    assert len(dma_calls) == 1  # native cache hit
+    invoke(0x0882, 2, windows_0882[2])
+    assert len(dma_calls) == 2 and get(cache) == ((28 << 20) | (28 << 8) | 2)
+    invoke(0x0882, 2, windows_0882[2])
+    assert len(dma_calls) == 2  # native cache hit
+
+    # 6) Pixel Mapping invalidation at 0x7DA8B2 disables both sides without freeing DMA buffers
+    native_loader[0] = False
+    assert run_at(0x7DA8B2, (), end=0x7DA8B6) == 0x33445566
+    s0_state = get(ddx58k_va + 16)
+    s1_state = get(ddx58k_va + 16 + 48)
+    assert (s0_state, s1_state) == (3, 3), (s0_state, s1_state)
+    assert len(frees) == 1  # only 0x5002 scratch was ever freed; permanent DMA buffers stay alive
+    before = struct.pack('<5I6H', 0x12C12C02, 0x01900000, 0x01956C10, 0, 0, *([0] * 6))
+    invoke(0x0882, 1, windows_0882[1])
+    assert loader_calls[-1][0] == before
+
+    return {
+        'sides': side_summary,
+        'native_dma_calls': len(dma_calls),
+        'inval_states_after_clear': [s0_state, s1_state],
+    }
 
 
 if __name__ == '__main__':

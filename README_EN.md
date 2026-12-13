@@ -16,14 +16,14 @@ Video feature extensions for the **Sony α7 IV (ILCE-7M4, based on official firm
 | Feature | Shooting Experience & Output | Shooter Guide & Patch Details |
 | --- | --- | --- |
 | **Extended Format Menu** | Adds a dedicated **Extended Format** submenu (5 profiles) in Movie mode with cold-boot persistence; selecting any stock format exits automatically; isolated in Photo / Direct Rec / S&Q modes | [Selection, Switching & Boot Restore](features/en/extended-format.md) |
-| **XAVC HS 5.8K Oversampled** | **Completed**: Uses an independent `0x0882` (`5760×3240`) pipeline to oversample **3840×2160 HEVC (`5.8Kto4K`)** and **1920×1080 All-Intra (`5.8KtoHD`)** in PAL 50p with full-screen AF, native 4K Focus Map margins, and long-rec link guard | [5.8K Oversampled Guide](features/en/5k8-oversampled.md) |
+| **XAVC HS 5.8K Oversampled** | **Completed**: Uses an independent `0x0882` (`5760×3240`) pipeline to oversample **3840×2160 HEVC (`5.8Kto4K`)** and **1920×1080 All-Intra (`5.8KtoHD`)** in PAL 50p with full-screen AF, native 4K Focus Map margins, **1:1 SplitEE bad-pixel mapping**, and long-rec link guard | [5.8K Oversampled Guide](features/en/5k8-oversampled.md) |
 | **XAVC HS 4K Full** | Records **3840×2160 (16:9, HEVC)** via `0x5002` in PAL 50p / NTSC 59.94p; supports Breathing Compensation and custom 3D-LUTs | [4K Recording & Validation Scope](features/en/4k-full.md) |
 | **XAVC HS 3.5K OG** | **3456×2304 (3:2, HEVC)** Open Gate recording with 3:2 LCD/EVF live view, native 3:2 in-camera playback, synced XML metadata, 65×31 full-height Focus Map, and rear LCD touch-tracking frame | [Open Gate Shooting, Framing & Playback](features/en/open-gate.md) |
 | **XAVC S 3.5K HD** | Downscales the 3.5K readout path to **1920×1080 (16:9, H.264)** in 50p / 59.94p with three standard recording settings | [HD Direct Delivery](features/en/3k5-hd.md) |
-| **Extended Bad-Pixel Mapping** | Automatically projects the camera's own factory and user defect tables onto the split-window frontend to suppress fixed hot pixels (no manual setup required) | [Dark-Frame Results & Mapping](features/en/bad-pixels.md) |
+| **Extended Bad-Pixel Mapping** | Covers all 5 extended formats (`0x0882` 5.8K 1:1 crop + `0x5002` 2×2 phase-preserving projection), automatically mapping per-body factory and user defect tables onto split windows | [Dark-Frame Results & Mapping](features/en/bad-pixels.md) |
 | **Native Custom 3D-LUT** | Imports `.cube` files (`User1–User16`) plus built-in `s709` / `709(800%)`, with S-Log3 monitoring split, MP4 embedded LUTs, baked PPLUT direct output, Base ISO 800 alignment, S-Log3 tail-frame drain hold, and cold-boot auto-restore | [LUT Import, Monitoring & Direct Output](features/en/custom-lut.md) |
 
-> For code-level deep dives into AP/CP protocols, zero-UXC menu injection, the 5.8K / `0x5002` SplitEE pipelines, end-to-end 3:2 Open Gate, hardware 17³ VFX MLUT, ISP multi-output/DMM domains, and offline Unicorn/QEMU testing, see **[Core Code Implementation & Pipeline Manuals (docs/technical/en/)](docs/technical/en/README.md)** (9 guides with Mermaid architecture diagrams) or browse **[Main-Branch Source Code (src/)](src/README_EN.md)**.
+> For code-level deep dives into AP/CP protocols, zero-UXC menu injection, the 5.8K / `0x5002` SplitEE pipelines, end-to-end 3:2 Open Gate, hardware 17³ VFX MLUT, ISP multi-output/DMM domains, and offline Unicorn/QEMU testing, see **[Core Code Implementation & Pipeline Manuals (docs/technical/en/)](docs/technical/en/README.md)** (10 guides with Mermaid architecture diagrams) or browse **[Main-Branch Source Code (src/)](src/README_EN.md)**.
 
 ### Theoretical Sensor Readout Times
 
@@ -88,7 +88,7 @@ The script verifies all inputs, applies the diffs, and checks every output SHA-2
 | --- | --- | --- | ---: |
 | [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `400462a62c65bb85d18a02230a801acf4d786748dae6e4e607eeef7a2300b5d8` | `841` |
 | [patch/libmpr.so.json](patch/libmpr.so.json) | `libmpr.so` | `9d59305aaae7dfb3b741f12abf562890e9081c82f5cbd938318110fdf6fa2dc3` | `161` |
-| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `6590543d3d89cab35728827f303e340c64a381521d967e7ac19dedb258bb2e03` | `1177` |
+| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `8a62c9c8db22bec2d0bf963f0d5a5b8f17d51c6b0459f524d71985819bca3e8b` | `1254` |
 
 ### Inspecting Patch Locations
 
@@ -97,7 +97,7 @@ Every entry in the three JSON manifests records a contiguous byte replacement (`
 - `hs58k`: Independent `0x0882` 5.8K oversampled (`5760×3240` → 4K/HD PAL 50p) catalog attachment, full-screen AF, native 4K Focus Map margins, and long-recording link guard.
 - `recording-profiles`: 5-profile Extended Format menu, frame-rate/quality rules, Photo/Direct-Rec isolation, AP→CP format tags, and CP pipeline selection.
 - `open-gate`: 3.5K OG 3:2 geometry, MP4/XML metadata, native 3:2 playback, 65×31 Focus Map, EVF aspect, and rear LCD touch-tracking frame.
-- `bad-pixels`: SplitEE left/right window defect-table projection and calibration cache invalidation.
+- `bad-pixels`: SplitEE left/right window defect-table mapping for both `0x5002` (2×2 phase-preserving) and `0x0882` 5.8K (1:1 local crop) plus calibration cache invalidation.
 - `lut`: Native custom 3D-LUT menus, HAITA permissions, `/setting/lut` storage, S-Log3 Base ISO 800 alignment, CP VFX MLUT driver, 124-byte non-uniform grid DMA, and S-Log3 tail-frame drain hold.
 - `shared-runtime`: Resident code/data regions, CP boot loader copy, and shared runtime framework.
 

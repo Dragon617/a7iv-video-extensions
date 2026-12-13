@@ -149,7 +149,7 @@ static __attribute__((section(".text.k58_hooks"))) uint32_t k58_apply_row30(stru
     return 0;
 }
 
-uint32_t k58_catalog_build(struct k58_catalog *out, const uint32_t *stock,
+__attribute__((noinline)) uint32_t k58_catalog_build(struct k58_catalog *out, const uint32_t *stock,
                             uint32_t left) {
     /* Validate the complete pointer layout before dereferencing stock tables. */
     static const uint32_t expected[18] = {
@@ -192,7 +192,7 @@ uint32_t k58_catalog_build(struct k58_catalog *out, const uint32_t *stock,
     return 0;
 }
 
-static uint32_t k58_rebuild_request(struct k58_catalog *out, uint8_t *controller) {
+static __attribute__((section(".text.k58_hooks"))) uint32_t k58_rebuild_request(struct k58_catalog *out, uint8_t *controller) {
     uint8_t auxiliary[K58_REQUEST_BYTES] __attribute__((aligned(4)));
     zero(auxiliary, sizeof(auxiliary));
     typedef uint32_t (*build)(void *, const void *, const void *, uint32_t, void *, void *);
@@ -207,7 +207,7 @@ static uint32_t k58_rebuild_request(struct k58_catalog *out, uint8_t *controller
     return 0;
 }
 
-uint32_t k58_catalog_attach(struct k58_catalog *out) {
+__attribute__((noinline, section(".text.k58_hooks"))) uint32_t k58_catalog_attach(struct k58_catalog *out) {
     uint8_t *controller = (uint8_t *)0x12ba16cu;
     uint32_t **slot = (uint32_t **)(controller + 0x684);
     if (*(uint32_t *)controller != 0xc98220u) return 5;
@@ -223,7 +223,7 @@ uint32_t k58_catalog_attach(struct k58_catalog *out) {
     return 0;
 }
 
-uint32_t k58_catalog_refresh(struct k58_catalog *out) {
+__attribute__((noinline, section(".text.k58_hooks"))) uint32_t k58_catalog_refresh(struct k58_catalog *out) {
     uint8_t *controller = (uint8_t *)0x12ba16cu;
     uint32_t **slot = (uint32_t **)(controller + 0x684);
     if (*(uint32_t *)controller != 0xc98220u) return 5;

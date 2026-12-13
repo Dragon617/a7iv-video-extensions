@@ -73,6 +73,7 @@ struct hs4k_state {
 #ifdef K58_FRONTEND
     u32 k58_error;
     struct k58_catalog k58_catalog;
+    _Alignas(8) struct k58_ddx_runtime ddx_58k;
 #endif
     _Alignas(8) struct k60_ddx_runtime ddx;
 };
@@ -129,6 +130,12 @@ struct k60_ddx_runtime *k60_ddx_runtime_ptr(void) {
     struct hs4k_state *s = state();
     return s ? &s->ddx : 0;
 }
+#ifdef K58_FRONTEND
+struct k58_ddx_runtime *k58_ddx_runtime_ptr(void) {
+    struct hs4k_state *s = state();
+    return s ? &s->ddx_58k : 0;
+}
+#endif
 static u32 claim(u32 *p) {
     u32 empty = 0;
     return __atomic_compare_exchange_n(p, &empty, 1u, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);

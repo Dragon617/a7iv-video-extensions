@@ -16,14 +16,14 @@
 | 功能 | 拍摄体验与成片变化 | 摄影上手与补丁细节 |
 | --- | --- | --- |
 | **扩展格式菜单** | 电影模式新增独立「扩展格式」菜单（共 5 档），记住选择并支持冷开机恢复；切回原厂格式自动退出，照片 / 直接录像 / S&Q 自动隔离 | [选档、切换与开机恢复](features/extended-format.md) |
-| **XAVC HS 5.8K 超采样** | **全新完成**：经独立 `0x0882` 管线以 `5760×3240` 超采样录制 **3840×2160 HEVC（`5.8Kto4K`）** 与 **1920×1080 All-Intra（`5.8KtoHD`）** PAL 50p，支持全屏对焦、原生 4K 焦点图与长录异常防护 | [5.8K 超采样录制指南](features/5k8-oversampled.md) |
+| **XAVC HS 5.8K 超采样** | **全新完成**：经独立 `0x0882` 管线以 `5760×3240` 超采样录制 **3840×2160 HEVC（`5.8Kto4K`）** 与 **1920×1080 All-Intra（`5.8KtoHD`）** PAL 50p，支持全屏对焦、原生 4K 焦点图、**1:1 SplitEE 动态坏点补偿**与长录异常防护 | [5.8K 超采样录制指南](features/5k8-oversampled.md) |
 | **XAVC HS 4K Full** | 经 `0x5002` 路径录制 **3840×2160（16:9，HEVC）**，支持 PAL 50p / NTSC 59.94p，支持呼吸效应补偿与自定义 LUT | [4K 录制与实测边界](features/4k-full.md) |
 | **XAVC HS 3.5K OG** | **3456×2304（3:2，HEVC）** Open Gate 主录，支持 3:2 后屏/目镜取景、机内 3:2 满屏回放、XML 同步、65×31 全高焦点图与后屏触摸跟踪框 | [Open Gate 拍摄、构图与回放](features/open-gate.md) |
 | **XAVC S 3.5K HD** | 由 3.5K 路径缩放输出 **1920×1080（16:9，H.264）** 50p / 59.94p，三档记录设置开箱即用 | [HD 直出录制](features/3k5-hd.md) |
-| **扩展格式坏点校正** | 自动将本机出厂与用户校准表映射到左右分路窗口，消除暗部固定亮点（无需手动设置） | [暗场实测与坏点映射](features/bad-pixels.md) |
+| **扩展格式坏点校正** | 覆盖全部 5 档扩展格式（`0x0882` 5.8K 1:1 裁剪 + `0x5002` 2×2 保相位投影），自动映射本机出厂与用户校准表消除暗部固定亮点 | [暗场实测与坏点映射](features/bad-pixels.md) |
 | **原生自定义 3D-LUT** | 支持导入 `.cube`（User1–User16）与内置 s709 / 709(800%)，涵盖 Log 监看分流、MP4 内嵌 LUT、PPLUT 烘焙直出、Base ISO 800 对齐、S-Log3 尾帧排空保护与开机自动恢复 | [LUT 导入、监看与直出指南](features/custom-lut.md) |
 
-> 想深入了解 AP/CP 协议、零 UXC 菜单注入、5.8K / `0x5002` SplitEE 管线、3:2 Open Gate 六环全链路、坏点重投影、硬件 17³ VFX MLUT、ISP 多路输出与离线仿真验证，请阅读 **[核心代码实现原理与管线手册（docs/technical/）](docs/technical/README.md)**（共 9 篇专题，均含 Mermaid 过程架构图）或直接查阅 **[主分支完整源码（src/）](src/README.md)**。
+> 想深入了解 AP/CP 协议、零 UXC 菜单注入、5.8K / `0x5002` SplitEE 管线、3:2 Open Gate 六环全链路、坏点重投影、硬件 17³ VFX MLUT、ISP 多路输出与离线仿真验证，请阅读 **[核心代码实现原理与管线手册（docs/technical/）](docs/technical/README.md)**（共 10 篇专题，均含 Mermaid 过程架构图）或直接查阅 **[主分支完整源码（src/）](src/README.md)**。
 
 ### 理论传感器读出时间对照
 
@@ -88,7 +88,7 @@ python patch/apply.py --base "official-6.02" --out "xavc-patched-components"
 | --- | --- | --- | ---: |
 | [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `400462a62c65bb85d18a02230a801acf4d786748dae6e4e607eeef7a2300b5d8` | `841` |
 | [patch/libmpr.so.json](patch/libmpr.so.json) | `libmpr.so` | `9d59305aaae7dfb3b741f12abf562890e9081c82f5cbd938318110fdf6fa2dc3` | `161` |
-| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `6590543d3d89cab35728827f303e340c64a381521d967e7ac19dedb258bb2e03` | `1177` |
+| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `8a62c9c8db22bec2d0bf963f0d5a5b8f17d51c6b0459f524d71985819bca3e8b` | `1254` |
 
 ### 如何审阅 JSON 补丁位置
 
@@ -97,7 +97,7 @@ python patch/apply.py --base "official-6.02" --out "xavc-patched-components"
 - `hs58k`：5.8K 超采样（`0x0882`，`5760×3240` → 4K/HD 50p）独立目录挂载、全屏对焦、原生 4K 焦点图留白与长录链路防护。
 - `recording-profiles`：五档扩展格式菜单、帧率/画质配置、照片/直接录像隔离、AP→CP 标记传递与 CP 管线选档。
 - `open-gate`：3.5K OG 3:2 几何、MP4/XML 封装、机内回放、全高焦点图、目镜比例与后屏触摸跟踪框。
-- `bad-pixels`：`0x5002` SplitEE 左右窗口静态坏点映射与校准缓存失效。
+- `bad-pixels`：`0x5002`（2×2 保相位）与 `0x0882` 5.8K（1:1 裁剪）SplitEE 左右窗口静态坏点映射与校准缓存失效。
 - `lut`：原生自定义 3D-LUT 菜单、HAITA、`/setting/lut` 存储、S-Log3 Base ISO 800 同步、CP 硬件驱动、124 B 采样网格配置与尾帧排空保护。
 - `shared-runtime`：扩展代码/数据段、CP 启动搬运装载与公用运行态框架。
 

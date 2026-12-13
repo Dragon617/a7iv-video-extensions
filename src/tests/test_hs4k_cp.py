@@ -1049,7 +1049,7 @@ def main() -> int:
         if meta.get('format_profiles'):
             from test_hs4k_cp_profiles import verify_image
             core = verify_image(cp_dir)
-            if meta.get('hs58k') and meta['protocol_build'] in ('0x4b3236e9', '0x4b3236ea'):
+            if meta.get('hs58k') and meta['protocol_build'] in ('0x4b3236e9', '0x4b3236ea', '0x4b3236eb'):
                 from test_hs58k_619 import run_full_suite as verify_619
                 from test_hs58k_r10_upm_profile import upm_replay,lookup_replay
                 core['hs58k']=verify_619(cp_dir)
