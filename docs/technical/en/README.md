@@ -4,7 +4,7 @@
 
 This directory documents the **memory layouts, data structures, cross-core IPC protocols, hardware registers, and core C/assembly implementation principles** behind **A7 IV Video Extensions** (targeting Sony α7 IV / CXD90057 on official firmware Ver. 6.02).
 
-> All addresses, struct offsets, and logic below correspond to the stock Ver. 6.02 baseline, the open `main` source code in [src/](../../../src/), and the fully classified JSON diffs in [patch/](../../../patch/) (`0` unclassified runs). No proprietary Sony firmware binaries are redistributed.
+> All addresses, struct offsets, and logic below correspond to the stock Ver. 6.02 baseline, the open `main` source code in [src/](../../../src/README_EN.md), and the fully classified JSON diffs in [patch/](../../../patch/) (`0` unclassified runs). No proprietary Sony firmware binaries are redistributed.
 
 ---
 

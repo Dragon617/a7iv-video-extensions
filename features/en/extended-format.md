@@ -11,6 +11,8 @@ In **Movie** mode, a dedicated **Extended Format** submenu is added under `Shoot
 
 | Shooting / Delivery Goal | Extended Format | Main Clip Specification |
 | --- | --- | --- |
+| 5.8K oversampled high-detail UHD 16:9 (PAL) | [XAVC HS 5.8Kto4K](5k8-oversampled.md) | HEVC, 3840×2160 (5.8K oversampled), 16:9, PAL 50p |
+| 5.8K oversampled All-Intra Full HD (PAL) | [XAVC HS 5.8KtoHD](5k8-oversampled.md) | XAVC S-I All-Intra, 1920×1080 (5.8K oversampled), 16:9, PAL 50p |
 | Standard UHD 16:9 widescreen editing | [XAVC HS 4K Full](4k-full.md) | HEVC, 3840×2160, 16:9, 50p / 59.94p |
 | Multi-aspect reframing (16:9 + 9:16 vertical) | [XAVC HS 3.5K OG](open-gate.md) | HEVC, 3456×2304, 3:2, 50p / 59.94p |
 | Lightweight direct-delivery Full HD | [XAVC S 3.5K HD](3k5-hd.md) | H.264, 1920×1080, 16:9, 50p / 59.94p |

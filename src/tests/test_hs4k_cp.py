@@ -1010,6 +1010,27 @@ def verify_splitee_rect_reconfig(cp_dir: Path) -> list:
         put32(v26, 2)
         put32(v26 + 4, 0)
         assert call(syms['k60_preview_ipl0_source'], [v26, o_slot + 0x4BC]) == 0
+        # The K58 build must retain the 5002 2x2 tail/coefficients.
+        for live, original in ((v26, orig0), (v29, orig1)):
+            mu.mem_write(live, original)
+            mu.reg_write(arm.UC_ARM_REG_R8, o_slot + 0x4BC)
+            mu.reg_write(arm.UC_ARM_REG_R0, live)
+            mu.reg_write(arm.UC_ARM_REG_R1, 0x02070000)
+            mu.reg_write(arm.UC_ARM_REG_SP, stack)
+            mu.reg_write(arm.UC_ARM_REG_LR, stop | 1)
+            mu.emu_start(syms['k60_preview_ipl0_words'] | 1, 0x6D81AA, count=200000)
+            assert mu.reg_read(arm.UC_ARM_REG_PC) == 0x6D81AA
+            assert mu.reg_read(arm.UC_ARM_REG_R0) == 0xC023A4
+            mu.reg_write(arm.UC_ARM_REG_R4, live)
+            mu.reg_write(arm.UC_ARM_REG_SP, stack)
+            mu.reg_write(arm.UC_ARM_REG_LR, 0x12DEBB)
+            flags = (mu.reg_read(arm.UC_ARM_REG_CPSR) & ~0xF8000000) | 0x98000000
+            mu.reg_write(arm.UC_ARM_REG_CPSR, flags)
+            mu.emu_start(syms['k60_preview_ipl0_coefficients'] | 1, 0x6D86AE, count=200000)
+            assert mu.reg_read(arm.UC_ARM_REG_PC) == 0x6D86AE
+            assert mu.reg_read(arm.UC_ARM_REG_R6) == 0xC01A48
+            assert mu.reg_read(arm.UC_ARM_REG_SP) == stack
+            assert mu.reg_read(arm.UC_ARM_REG_CPSR) & 0xF8000000 == flags & 0xF8000000
     finally:
         mu.hook_del(h)
     return ['splitee_l2_rect_reconfig_breathing_verified', 'preview_ipl0_source_kind2_verified']
@@ -1028,6 +1049,45 @@ def main() -> int:
         if meta.get('format_profiles'):
             from test_hs4k_cp_profiles import verify_image
             core = verify_image(cp_dir)
+            if meta.get('hs58k') and meta['protocol_build'] in ('0x4b3236e9', '0x4b3236ea'):
+                from test_hs58k_619 import run_full_suite as verify_619
+                from test_hs58k_r10_upm_profile import upm_replay,lookup_replay
+                core['hs58k']=verify_619(cp_dir)
+                upm = upm_replay(cp_dir)
+                assert upm[0x882] == upm[0x880] and all(not s['assertions'] for s in upm[0x882])
+                lk_res, lk_cap, _, _ = lookup_replay(cp_dir)
+                assert lk_res[0x882]['range'] == lk_res[0x880]['range'] == lk_cap
+            elif meta.get('hs58k') and meta['protocol_build']=='0x4b3236e8':
+                from test_hs58k_618 import run_full_suite as verify_618
+                from test_hs58k_r10_upm_profile import upm_replay,lookup_replay
+                e3=ROOT/'build/dev/cp-hs58k-r10-upm-profile'
+                core['hs58k']=verify_618()
+                assert upm_replay(cp_dir)==upm_replay(e3)
+                assert lookup_replay(cp_dir)==lookup_replay(e3)
+            elif meta.get('hs58k') and meta['protocol_build']=='0x4b3236e7':
+                from test_hs58k_617 import run_full_suite as verify_617
+                from test_hs58k_r10_upm_profile import upm_replay,lookup_replay
+                e3=ROOT/'build/dev/cp-hs58k-r10-upm-profile'
+                core['hs58k']=verify_617()
+                assert upm_replay(cp_dir)==upm_replay(e3)
+                assert lookup_replay(cp_dir)==lookup_replay(e3)
+            elif meta.get('hs58k') and meta['protocol_build']=='0x4b3236e6':
+                from test_hs58k_616 import run_full_suite as verify_616
+                from test_hs58k_r10_upm_profile import upm_replay,lookup_replay
+                e3=ROOT/'build/dev/cp-hs58k-r10-upm-profile'
+                core['hs58k']=verify_616()
+                assert upm_replay(cp_dir)==upm_replay(e3)
+                assert lookup_replay(cp_dir)==lookup_replay(e3)
+            elif meta.get('hs58k') and meta['protocol_build']=='0x4b3236e5':
+                from test_hs58k_r10_zaf_sgc import verify
+                from test_hs58k_r10_upm_profile import upm_replay,lookup_replay
+                e3=ROOT/'build/dev/cp-hs58k-r10-upm-profile'
+                core['hs58k']=verify(cp_dir,'0x4b3236e5',ROOT/'build/analysis/r10-n635-z73')
+                assert upm_replay(cp_dir)==upm_replay(e3)
+                assert lookup_replay(cp_dir)==lookup_replay(e3)
+            elif meta.get('hs58k'):
+                from test_hs58k_cp import verify_image as verify_hs58k
+                core['hs58k'] = verify_hs58k(cp_dir)
         else:
             core = verify_hs4k_core(cp_dir)
         rect = verify_splitee_rect_reconfig(cp_dir)

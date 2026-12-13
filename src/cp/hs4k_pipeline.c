@@ -9,6 +9,9 @@
 #include "hs4k_splitee.h"
 #include "hs4k_ddx.h"
 #include <stddef.h>
+#ifdef K58_FRONTEND
+#include "hs58k_catalog.h"
+#endif
 #ifdef K60_CP_EVENT_TRACE
 #include "cp_event_trace.h"
 #endif
@@ -66,6 +69,10 @@ struct hs4k_state {
     u32 active_token;
     u32 format_token, format_plan;
     u32 lcd_owned, lcd_prev_panel;
+#endif
+#ifdef K58_FRONTEND
+    u32 k58_error;
+    struct k58_catalog k58_catalog;
 #endif
     _Alignas(8) struct k60_ddx_runtime ddx;
 };
@@ -145,9 +152,13 @@ void *k60_stream_prepare(void *, u32);
 
 #ifdef K60_FORMAT_PROFILES
 static u32 profile_wh(u32 token) {
-    static const u32 wh[] = {0x08700f00u, 0x09000d80u, 0x04380780u};
+    static const u32 wh[] = {0x08700f00u, 0x09000d80u, 0x04380780u
+#ifdef K58_FRONTEND
+        ,0x08700f00u,0x04380780u
+#endif
+    };
     u32 code = token & 7u;
-    return code >= 2u && code <= 4u ? wh[code - 2u] : 0u;
+    return code >= 2u && code < 2u + sizeof(wh)/sizeof(wh[0]) ? wh[code - 2u] : 0u;
 }
 
 /* One active plan generation. Select cannot replace it until all slots drain.
@@ -158,7 +169,7 @@ u32 k60_profile_plan_wh(const void *plan) {
     if (!s || !s->format_plan ||
         (p != s->format_plan && p != 0x11d06a0u && p != 0x11d0d28u &&
          p != (u32)(uintptr_t)s->mode_plan) ||
-        word(plan) != 0x5002u ||
+        !k60_stream_mode(word(plan)) ||
         load(p + 0x2cu) != (u32)(uintptr_t)k60_stream_execute ||
         load(p + 0x44u) != (u32)(uintptr_t)k60_stream_prepare)
         return 0;
@@ -238,6 +249,9 @@ static struct hs4k_state *initialize(void) {
     s->diag.abi = K60_RT_ABI;
     s->diag.build = K60_RT_BUILD;
     s->diag.state_bytes = sizeof(*s);
+#ifdef K58_FRONTEND
+    s->k58_error = k58_catalog_attach(&s->k58_catalog);
+#endif
 #ifdef K60_CP_EVENT_TRACE
     uint64_t session = trace_ticks();
     (void)cp_event_trace_init(trace_ring(s), session ? session : 1u, 2u, 4u);
@@ -273,7 +287,11 @@ void k60_full_format_commit(const u8 *message) {
                  !message[12] && !message[13] && !message[14] && !message[15] &&
                  !message[16] && !message[17] && message[18] == FULL_FORMAT_YUV &&
 #ifdef K60_FORMAT_PROFILES
-                 message[19] >= 0xa6u && message[19] <= 0xa8u;
+                 ((message[19] >= 0xa6u && message[19] <= 0xa8u)
+#ifdef K58_FRONTEND
+                  || (message[9] == 1u && (message[19] == 0xa9u || message[19] == 0xaau))
+#endif
+                 );
     __atomic_store_n(&k60_full_format_desired,
                      (pending & ~7u) | (tagged ? message[19] - 0xa4u : 0u), __ATOMIC_RELEASE);
 #else
@@ -324,7 +342,7 @@ u32   k60_stream_clear(void *);
 
 u32 k60_full_output_selector(const u8 *source) {
     const u32 selector = word(source + 0x74u);
-    if (word(source) == 0x5002u &&
+    if (k60_stream_mode(word(source)) &&
         word(source + 0x2cu) == (u32)(uintptr_t)k60_stream_execute &&
         word(source + 0x44u) == (u32)(uintptr_t)k60_stream_prepare)
         return 3u; /* Stock UHD 4K geometry and DMM bank. */
@@ -349,9 +367,28 @@ u32 k60_stream_select(void *c, u32 a1, u32 a2, u32 f5, u32 f6, u32 variant,
 #endif
         if (!s) s = initialize();
         if (s) {
+            u32 selected_mode = 0x5002u;
+#ifdef K58_FRONTEND
+            if ((token & 7u) >= 5u) {
+                if (s->k58_error) {
+                    fail(s, 0x88580000u | s->k58_error);
+                    preflight_unlock(s);
+                    return 0x8000880au;
+                }
+                if (!any_slot_ready(s)) {
+                    u32 krc = k58_catalog_refresh(&s->k58_catalog);
+                    if (krc) {
+                        fail(s, 0x88580100u | krc);
+                        preflight_unlock(s);
+                        return 0x8000880au;
+                    }
+                }
+                selected_mode = K58_MODE;
+            }
+#endif
             u32 rc = ((u32 (*)(u32, u32, u32, u32, u32, u32, u32, void *))0xa1c917u)(
-                0x5002u, f5, f6, 0x4394a9u, variant, 3, 1, out);
-            if (word(out) == 0x5002u) {
+                selected_mode, f5, f6, 0x4394a9u, variant, 3, 1, out);
+            if (word(out) == selected_mode) {
 #ifdef K60_FORMAT_PROFILES
                 int reuse_same = any_slot_ready(s) && (mode_epoch(s) & 1u) &&
                                  (s->format_token & 7u) == (token & 7u) &&
@@ -389,7 +426,7 @@ u32 k60_stream_select(void *c, u32 a1, u32 a2, u32 f5, u32 f6, u32 variant,
 #endif
     u32 result = ((dispatch)0x42feb5u)(c, a1, a2, f5, f6, variant, policy, a7, auxiliary, option, out);
     if (s && (uintptr_t)c == 0x11de450u && (uintptr_t)out == 0x11d09e8u &&
-        (word(out) != 0x5002u || word(out + 0x44u) != (u32)(uintptr_t)k60_stream_prepare) &&
+        (!k60_stream_mode(word(out)) || word(out + 0x44u) != (u32)(uintptr_t)k60_stream_prepare) &&
         (mode_epoch(s) & 1u)) {
         epoch = (mode_epoch(s) & ~1u) + 2u;
         __atomic_store_n(&s->diag.mode_epoch, epoch, __ATOMIC_RELEASE);
@@ -439,7 +476,7 @@ u32 k60_rc_prepare_target(const void *bundle) {
     u32 c = load((u32)(uintptr_t)bundle + 12);
     if (c != 0x11cf8b8u + 0xdc8u) return 0;
     u32 src = c + (load(c + 0x77cu) ? 0x20u : 0x6a8u);
-    return load(src) == 0x5002u && load(src + 0xcu) == 3u &&
+    return k60_stream_mode(load(src)) && load(src + 0xcu) == 3u &&
            load(src + 0x14u) == 2u && load(src + 0x18u) == 2u && !load(src + 0x1cu) &&
            load(src + 0x2cu) == (u32)(uintptr_t)k60_stream_execute &&
            load(src + 0x44u) == (u32)(uintptr_t)k60_stream_prepare;
@@ -554,7 +591,7 @@ void *k60_stream_prepare(void *owner, u32 arg) {
     if (s && !claim(&s->preflight_lock)) return (void *)(uintptr_t)(o + 0x460u);
 #endif
     void *r = ((void *(*)(void *, u32))0x4311f1u)(owner, arg);
-    if (!s || !k60_s2_live_slot(owner) || load(o + 0x4b8u) != 0x5002u) {
+    if (!s || !k60_s2_live_slot(owner) || !k60_stream_mode(load(o + 0x4b8u))) {
 #ifdef K60_FORMAT_PROFILES
         if (s) preflight_unlock(s);
 #endif
@@ -666,7 +703,7 @@ static const struct k60_split5002_family *family(const u8 *r) {
     int index = slot_index(o);
     return s && index >= 0 && s->slots[index].ready &&
            k60_s2_live_slot((void *)(uintptr_t)o) &&
-           load(o + 0x4b8) == 0x5002 &&
+           k60_stream_mode(load(o + 0x4b8)) &&
            k60_family_matches(&s->family, r) ? &s->family : 0;
 }
 
@@ -705,7 +742,7 @@ u32 k60_stream_execute(u8 *w) {
     struct hs4k_state *s = state();
     u32 o = word(w), stage = w[39];
     int i = slot_index(o);
-    if (!s || i < 0 || !k60_s2_live_slot((void *)(uintptr_t)o) || load(o + 0x4b8) != 0x5002)
+    if (!s || i < 0 || !k60_s2_live_slot((void *)(uintptr_t)o) || !k60_stream_mode(load(o + 0x4b8)))
         return 3;
     struct hs4k_slot *slot = s->slots + i;
     if (!slot->ready) {
@@ -740,7 +777,7 @@ u32 k60_stream_execute(u8 *w) {
  * 4. SplitEE controller query, cache keys, geometry & SubOut2/FOPD gate
  * --------------------------------------------------------------------------- */
 int k60_stream_query(void *ctl, const u8 *r, u32 mode) {
-    if (!r || word(r + 0x20) != 0x5002u)
+    if (!r || !k60_stream_mode(word(r + 0x20)))
         return ((int (*)(void *, const void *, u32))0x6c9145u)(ctl, r, mode);
     const struct k60_split5002_family *f = family(r);
     u32 c = (u32)(uintptr_t)ctl;
@@ -800,7 +837,7 @@ u32 k60_stream_prepare_geometry(const u8 *r, u32 split, u32 f0, u32 f1, u32 extr
 
 u32 k60_preview_nrv_geometry(u32 mode, u32 split, u32 f0, u32 f1, uint16_t *out, const u8 *o) {
     const struct k60_split5002_family *f = family(o + 0x4bc);
-    if (!f || mode != 0x5002u || f0 || f1)
+    if (!f || !k60_stream_mode(mode) || f0 || f1)
         return ((u32 (*)(u32, u32, u32, u32, void *))0x6c618du)(mode, split, f0, f1, out);
     k60_family_geometry(f, 0x128, out, 0, 0);
     return 0;
@@ -854,7 +891,7 @@ u32 k60_metadata_filter(u32 o, u32 caller, u32 kind, const u32 *args) {
     struct hs4k_state *s = state();
     if ((caller != 0x43a735u && caller != 0x44414fu) || !s || kind > 2u ||
         !k60_s2_native_span((void *)(uintptr_t)o, 0x1608) ||
-        load(o + 0x4b8) != 0x5002 || load(o + 0x11a0) != 3 ||
+        !k60_stream_mode(load(o + 0x4b8)) || load(o + 0x11a0) != 3 ||
         load(o + 0x1204) != 2 || load(o + 0x1208) != 2 ||
         !k60_family_matches(&s->family, (const u8 *)(uintptr_t)(o + 0x4bc)))
         return 0;
@@ -1069,7 +1106,7 @@ void k60_lcd_aspect_update(u32 h, const u32 *d, const u32 *sub_acc) {
  * switching between 0x5002 Extended Format profiles (4K Full / 3.5K OG / 3.5K HD). */
 u32 k60_mode_plans_equivalent_impl(const u8 *active, const u8 *working) {
     u32 eq = ((u32 (*)(const u8 *, const u8 *))0xa1e49bu)(active, working);
-    if (eq && word(active) == 0x5002u && word(working) == 0x5002u) {
+    if (eq && k60_stream_mode(word(active)) && word(working) == word(active)) {
         struct hs4k_state *s = state();
         if (s && s->format_token && (s->format_token & 7u) != (s->active_token & 7u))
             return 0u;
@@ -1274,5 +1311,15 @@ u32 k60_af_aspect_impl(void) {
     if (asp == 0u && k60_is_35k_og_active())
         return 2u;
     return asp;
+}
+#endif
+
+#ifdef K58_FRONTEND
+__attribute__((section(".text.rc_prepare")))
+const void *k58_zaf_sgc_table_ptr(void) {
+    struct hs4k_state *s = state();
+    if (!s || s->k58_error || !__atomic_load_n(&s->k58_catalog.zaf_sgc_valid, __ATOMIC_ACQUIRE))
+        return 0;
+    return s->k58_catalog.zaf_sgc_table;
 }
 #endif

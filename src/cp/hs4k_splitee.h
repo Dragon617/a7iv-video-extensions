@@ -2,6 +2,14 @@
 #define HS4K_SPLITEE_H
 #include <stdint.h>
 
+static inline int k60_stream_mode(uint32_t mode) {
+#ifdef K58_FRONTEND
+    return mode == 0x5002u || mode == 0x882u;
+#else
+    return mode == 0x5002u;
+#endif
+}
+
 #define K60_SPLIT_CONFIG_SIZE   0xbb8u
 #define K60_SPLIT_INLINE_SIZE   0xaf8u
 #define K60_SPLIT_REQUEST_SIZE  348u

@@ -11,6 +11,8 @@
 
 | 拍摄与交付需求 | 推荐扩展格式 | 主文件规格 |
 | --- | --- | --- |
+| 5.8K 超采样高画质 UHD 16:9（PAL） | [XAVC HS 5.8Kto4K](5k8-oversampled.md) | HEVC，3840×2160（5.8K 超采样），16:9，PAL 50p |
+| 5.8K 超采样帧内全高清（PAL） | [XAVC HS 5.8KtoHD](5k8-oversampled.md) | XAVC S-I All-Intra，1920×1080（5.8K 超采样），16:9，PAL 50p |
 | 常规 UHD 16:9 横屏剪辑 | [XAVC HS 4K Full](4k-full.md) | HEVC，3840×2160，16:9，50p / 59.94p |
 | 横竖屏一镜多用、保留上下构图空间 | [XAVC HS 3.5K OG](open-gate.md) | HEVC，3456×2304，3:2，50p / 59.94p |
 | 轻量直出、直接交付全高清成片 | [XAVC S 3.5K HD](3k5-hd.md) | H.264，1920×1080，16:9，50p / 59.94p |

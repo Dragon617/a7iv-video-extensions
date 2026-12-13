@@ -197,7 +197,19 @@ k60_preview_ipl0_words:
     cmp r0,#0
     beq 2f
     mov r1,r0
+#ifdef K58_FRONTEND
+    /* Keep generated IPL0 geometry; select each side's 1x1 tail (+0x95c). */
+    ldr r0,[r8,#0x20]
+    movw r2,#0x882
+    cmp r0,r2
+    bne 6f
+    ldr r0,[r5,#4]
+    add.w r0,r0,#0x95c
+    b 7f
+6:
+#endif
     ldr r0,1f
+7:
     ldr pc,1f+4
     .balign 4
 1:  .word 0xc023a4
@@ -252,10 +264,18 @@ k60_preview_ipl0_coefficients:
     bl k60_preview_ipl0_source
     cmp r0,#0
     beq 3f
+    ldr r6,1f+4
+#ifdef K58_FRONTEND
+    /* Choose before restoring APSR and argument registers (per-side 1x1 desc). */
+    ldr r0,[r8,#0x20]
+    movw r1,#0x882
+    cmp r0,r1
+    it eq
+    ldreq r6,[r4,#4]
+#endif
     pop {r12,lr}
     msr apsr_nzcvqg,r12
     pop.w {r0-r3,r12,lr}
-    ldr r6,1f+4
     ldr pc,1f+8
     .balign 4
 1:  .word 0x12debb

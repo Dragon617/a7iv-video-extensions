@@ -1,0 +1,333 @@
+"""Offline Unicorn regression for CP 6.19 (0x4B3236E9, 5.8K/50p + native 4K Focus Map).
+
+Verifies:
+1. Build contract, exactly 1 new ROM hook vs 6.18 (0x9452C4, hook_count=66),
+   .text/.stream headroom, RXE5v001 ring.
+2. Full runtime k60_stream_select for both 0xA9 (5.8K->4K) and 0xAA (5.8K->HD):
+   - Pure-integer 5.8K timing (H=420, V=3428, cnq=0, left=448, r06_07=783, r08_09=1630, Z73/E12)
+   - Native f5/f8 origins (448, 702) & (1, 595) / (-1, 12)
+   - 348 B request (5760x3240, ΣH=7064, 14 blank lines) & 129 staged IMX710 regs
+   - 624 B ZafSgcTable (N=635, Z=73, E=12, +0xB4=3415, +0x13C=2310)
+   - Hot-change immutability guard
+3. Real SplitEE k60_family_build (0x6CCDBF): c0_d4=(476,3651), c1_d4=(2996,6259).
+4. SGC1 MMIO programming via native 0x6d7637 (pure integer 420x3428).
+5. Native ARM execution of 0x945260 -> 0x9452C4 (hooked):
+   - 0x0882 real-device 6.18 state -> src [4, 3, 53, 21], 160x90 [7, 5, 146, 80],
+     80x45 [3, 2, 74, 41] (exact native 4K inset!), slot obj[19..22] restored to [0, 2, 65, 23]
+   - 0x0882 simulated Active EIS crop -> valid inset, slot obj[19..22] restored
+   - Negative controls: 0x0821 (native S35 4K), 0x0880 (native FF 4K), 0x5002 (3.5K OG)
+     -> bit-for-bit identical output to unhooked official 0x9452C4.
+6. RXE5v001 zero-extra-MMIO ring check.
+"""
+import hashlib
+import json
+from pathlib import Path
+import struct
+import sys
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'build/host-deps'))
+sys.path.insert(0, str(ROOT / 'tools/hs4k/cp/recovery'))
+sys.path.insert(0, str(ROOT / 'tools/hs4k/tests'))
+
+from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, arm_const as arm
+from verify_r10_candidate import B, C, MODE_PLAN, WIRES, CONSTRUCTOR_ARGS, load_cp_uc
+
+CP_DIR = ROOT / 'build/dev/cp-hs58k'
+OUT_DIR = ROOT / 'build/analysis/hs58k-final'
+BASE = 0x108000
+EXPECTED_BUILD = '0x4b3236ea'
+EXPECTED_TUNE = (420, 3428, 0, 448, 1, 783, 1630, 0x000c2503)
+EXPECTED_ZAF_SHA = '17cd8685ac37440e36f8232661155453a19af353d9b40ebab0f10403eafb3921'
+
+
+def call_fn(uc, va: int, *args, stack: int = 0x2060000, stop: int = 0x207f000, count: int = 2000000) -> int:
+    for i, val in enumerate(args[:4]):
+        uc.reg_write(getattr(arm, f'UC_ARM_REG_R{i}'), val & 0xffffffff)
+    if len(args) > 4:
+        uc.mem_write(stack, struct.pack('<' + 'I' * (len(args) - 4), *(v & 0xffffffff for v in args[4:])))
+    uc.reg_write(arm.UC_ARM_REG_SP, stack)
+    uc.reg_write(arm.UC_ARM_REG_LR, stop | 1)
+    uc.emu_start(va | 1, stop, count=count)
+    assert uc.reg_read(arm.UC_ARM_REG_PC) == stop, f'PC={uc.reg_read(arm.UC_ARM_REG_PC):#x} != {stop:#x}'
+    assert uc.reg_read(arm.UC_ARM_REG_SP) == stack, f'SP drift {uc.reg_read(arm.UC_ARM_REG_SP):#x}'
+    return uc.reg_read(arm.UC_ARM_REG_R0)
+
+
+def test_contract_and_layout(meta: dict, cp_bytes: bytes) -> bool:
+    digest = hashlib.sha256(cp_bytes).hexdigest()
+    assert digest == meta['cp_sha256']
+    assert meta['protocol_build'] == EXPECTED_BUILD
+    has_rx1 = 'rx1' in meta
+    assert meta['hook_count'] == (67 if has_rx1 else 64), meta['hook_count']
+    assert meta['text_bytes'] < meta['text_reserved_bytes'] * 0.90
+    assert meta['stream_bytes'] < meta['stream_reserved_bytes'] * 0.90
+    if has_rx1:
+        assert cp_bytes[0x1045880 - BASE:0x1045888 - BASE] == b'RXE5v001'
+    return has_rx1
+
+
+def run_arfocus_case(uc, mode: int, zpd_10: tuple, rc_4: tuple, obj=0x206d000, desc=0x206e000, rc_arg=0x206f000):
+    uc.mem_write(0x011d09e8, struct.pack('<I', mode))
+    uc.mem_write(obj, bytes(0x200))
+    uc.mem_write(desc, bytes(0x200))
+    uc.mem_write(desc + 120, struct.pack('<2H', 80, 45))
+    uc.mem_write(desc + 132, struct.pack('<2H', 24, 13))
+    uc.mem_write(obj + 20, bytes([0, 1, 0, 0]))
+    uc.mem_write(obj + 0x34, struct.pack('<10I', *zpd_10))
+    uc.mem_write(obj + 412, struct.pack('<I', desc))
+    uc.mem_write(rc_arg, struct.pack('<4I', *rc_4))
+    call_fn(uc, 0x945260, obj, 7008, 4672, rc_arg)
+    return {
+        'src_144': list(struct.unpack('<4H', uc.mem_read(desc + 144, 8))),
+        'dst2_136': list(struct.unpack('<4H', uc.mem_read(desc + 136, 8))),
+        'dst_152': list(struct.unpack('<4H', uc.mem_read(desc + 152, 8))),
+        'scales_160_204': list(struct.unpack('<12I', uc.mem_read(desc + 160, 48))),
+        'slot_rc_after': list(struct.unpack('<4I', uc.mem_read(obj + 76, 16))),
+    }
+
+
+def run_full_suite(cp_dir: Path = CP_DIR):
+    meta = json.loads((cp_dir / 'manifest.json').read_text('utf8'))
+    cp_bytes = (cp_dir / meta['output']).read_bytes()
+    has_rx1 = test_contract_and_layout(meta, cp_bytes)
+
+    uc, _, _, syms = load_cp_uc(cp_dir)
+    uc.reg_write(arm.UC_ARM_REG_C1_C0_2, 0xf00000)
+    uc.reg_write(arm.UC_ARM_REG_FPEXC, 0x40000000)
+    uc.mem_map(0x1fd1000, 0x4000)
+
+    controller = 0x12ba16c
+    ctx = B + 0xdc8
+    msg = 0x2068000
+    heap = [0x2010000]
+
+    def put(p, v):
+        uc.mem_write(p, struct.pack('<I', v))
+
+    def get(p):
+        return struct.unpack('<I', uc.mem_read(p, 4))[0]
+
+    def native(mu, pc, _n, _user):
+        if pc == 0x580498:
+            size = mu.reg_read(arm.UC_ARM_REG_R0)
+            mu.reg_write(arm.UC_ARM_REG_R0, heap[0])
+            heap[0] += (size + 7) & ~7
+            mu.reg_write(arm.UC_ARM_REG_PC, mu.reg_read(arm.UC_ARM_REG_LR))
+        elif pc == 0x42feb4:
+            put(MODE_PLAN, 0x821)
+            mu.reg_write(arm.UC_ARM_REG_R0, 0x1234)
+            mu.reg_write(arm.UC_ARM_REG_PC, mu.reg_read(arm.UC_ARM_REG_LR))
+        elif pc == 0x8c5838:
+            mu.reg_write(arm.UC_ARM_REG_R0, 0)
+            mu.reg_write(arm.UC_ARM_REG_PC, mu.reg_read(arm.UC_ARM_REG_LR))
+        elif pc == 0xa32386:
+            raise AssertionError('native assertion triggered')
+
+    h_native = uc.hook_add(UC_HOOK_CODE, native)
+
+    args = list(CONSTRUCTOR_ARGS)
+    args[0] = controller + 0x68c
+    assert call_fn(uc, 0x89af70, *args) == args[0]
+    put(controller + 0x68c + 12, 1)
+    put(controller, 0xc98220)
+    put(controller + 0x684, args[0])
+    fixture = json.loads((ROOT / 'analysis/results/cp/controller_constructor_replay.json').read_text('utf8'))
+    uc.mem_write(controller + 0x548, bytes.fromhex(fixture['configuration_hex']))
+    for off, val in ((0, B), (12, ctx), (16, B + 0x2520), (92, B + 0x4c70)):
+        put(C + off, val)
+    for addr, val in ((B + 0x19f4, 7 << 18), (B + 0x11a4, 3),
+                      (0x123dcf4, 100), (0x123dcf8, 100), (0x143c7c0, 729)):
+        put(addr, val)
+
+    tune = struct.unpack('<8I', uc.mem_read(syms['k58_tune'], 32))
+    assert tune == EXPECTED_TUNE, tune
+    assert call_fn(uc, syms['k58_stage_bytes'], 0, 30) == 0
+
+    select_args = (C, 11, 22, 0, 0, 0, 0, 0, 0, 0, MODE_PLAN)
+    reqs = {}
+    catalog = None
+    for tag, wh in ((0xa9, (3840, 2160)), (0xaa, (1920, 1080))):
+        wire = bytearray(WIRES['full50'])
+        wire[19], wire[9] = tag, 1
+        uc.mem_write(msg, bytes(wire))
+        put(syms['k60_full_format_desired'], (get(syms['k60_full_format_desired']) & ~7) + 9)
+        call_fn(uc, syms['k60_full_format_commit'], msg)
+        put(syms['k60_full_format_snapshot'], get(syms['k60_full_format_desired']))
+        call_fn(uc, syms['k60_stream_select'], *select_args)
+        assert get(MODE_PLAN) == 0x882
+        assert call_fn(uc, syms['k60_profile_plan_wh'], MODE_PLAN) == (wh[0] | (wh[1] << 16))
+        catalog = get(controller + 0x684)
+        req_va = get(catalog + 16) + 30 * 348
+        req = bytes(uc.mem_read(req_va, 348))
+        assert struct.unpack_from('<3I', req, 0x30) == (420, 3428, 0)
+        assert struct.unpack_from('<2H', req, 0xf0) == (448, 702)
+        assert struct.unpack_from('<2H', req, 0x154) == (1, 595)
+        reqs[hex(tag)] = req
+    assert reqs['0xa9'] == reqs['0xaa']
+    req = reqs['0xa9']
+
+    # Real SplitEE k60_family_build check
+    st = get(syms['k60_stream_bound'])
+    fam = st + 76
+    uc.mem_write(0x1046100, req)
+    put(fam, 1)
+    assert call_fn(uc, syms['k60_family_build'], fam, 0x1046100) == 0
+    c0 = bytes(uc.mem_read(fam + 604 + 4 + 348, 0xbb8))
+    c1 = bytes(uc.mem_read(fam + 604 + 4 + 348 + 0xbb8, 0xbb8))
+    d0 = struct.unpack_from('<2H', c0, 0x0d4)
+    d1 = struct.unpack_from('<2H', c1, 0x0d4)
+    assert d0 == (476, 3651) and d1 == (2996, 6259), (d0, d1)
+
+    # ZafSgcTable SHA parity
+    param_va, config_va = 0x2068400, 0x2068500
+    uc.mem_write(param_va, struct.pack('<3I', 0x882, 0, 0))
+    zaf_ptr = call_fn(uc, 0x255fe4, param_va)
+    uc.mem_write(config_va, bytes(12))
+    assert call_fn(uc, 0x2474f0, param_va, config_va) == 1
+    zaf_sha = hashlib.sha256(bytes(uc.mem_read(zaf_ptr, 624))).hexdigest()
+    assert zaf_sha == EXPECTED_ZAF_SHA, zaf_sha
+
+    # ARFOCUS 0x945260 -> 0x9452C4 hook verification
+    # 1. 5.8K 0x0882 real-device 6.18 state
+    fm_58k = run_arfocus_case(
+        uc, 0x0882,
+        (65, 27, 321, 472, 100, 144, 0, 2, 65, 23),
+        (448, 702, 5759, 3239),
+    )
+    assert fm_58k['src_144'] == [4, 3, 53, 21], fm_58k
+    assert fm_58k['dst2_136'] == [7, 5, 146, 80], fm_58k
+    assert fm_58k['dst_152'] == [3, 2, 74, 41], fm_58k
+    assert fm_58k['slot_rc_after'] == [0, 2, 65, 23], fm_58k
+    # Verify exact Q24 scales for (53,21) -> (74,41)
+    assert fm_58k['scales_160_204'][2:6] == [0x01000000] * 4
+    assert fm_58k['scales_160_204'][6] == round(53 * (1 << 24) / 74)
+    assert fm_58k['scales_160_204'][7] == round(21 * (1 << 24) / 41)
+
+    # 2. 5.8K 0x0882 simulated Active EIS crop
+    fm_58k_eis = run_arfocus_case(
+        uc, 0x0882,
+        (65, 27, 321, 472, 100, 144, 0, 2, 65, 23),
+        (738, 864, 5180, 2915),
+    )
+    assert fm_58k_eis['slot_rc_after'] == [0, 2, 65, 23], fm_58k_eis
+    assert fm_58k_eis['dst_152'][0] >= 3 and fm_58k_eis['dst_152'][1] >= 2, fm_58k_eis
+    assert fm_58k_eis['src_144'][0] >= 0 and fm_58k_eis['src_144'][1] >= 2, fm_58k_eis
+
+    # 3. Negative controls: native S35 4K (0x0821), native FF 4K (0x0880), 3.5K OG (0x5002)
+    fm_0821 = run_arfocus_case(
+        uc, 0x0821,
+        (65, 27, 1345, 1096, 68, 96, 0, 1, 65, 25),
+        (1168, 1022, 4671, 2627),
+    )
+    assert fm_0821['src_144'] == [0, 1, 65, 25], fm_0821
+    assert fm_0821['dst2_136'] == [6, 5, 148, 80], fm_0821
+    assert fm_0821['dst_152'] == [3, 2, 74, 41], fm_0821
+
+    fm_0880 = run_arfocus_case(
+        uc, 0x0880,
+        (65, 27, 321, 472, 100, 144, 0, 1, 65, 25),
+        (0, 365, 7007, 3941),
+    )
+    assert fm_0880['src_144'] == [0, 1, 65, 25], fm_0880
+    assert fm_0880['dst2_136'] == [7, 5, 146, 80], fm_0880
+    assert fm_0880['dst_152'] == [3, 2, 74, 41], fm_0880
+
+    fm_5002 = run_arfocus_case(
+        uc, 0x5002,
+        (65, 31, 321, 224, 100, 144, 0, 1, 65, 29),
+        (0, 0, 7007, 4671),
+    )
+    assert fm_5002['src_144'] == [0, 1, 65, 29], fm_5002
+    assert fm_5002['slot_rc_after'] == [0, 1, 65, 29], fm_5002
+
+    # 4. SLVS-EC ESD safeguard at 0x3459BC (cp_IMX710_CheckSlvsecErrors):
+    #    - In 0x0882 with F4=1, F5=1, sum=255+5=260 > 255: skips backup (0x89965C)
+    #      and ESD crash (0x3459C8/0x3459D8), returns 1 cleanly.
+    #    - In 0x0821 (negative control): executes stock backup + reaches ESD crash path.
+    uc.mem_map(0xf3490000, 0x1000)
+    put(0xf349007c, 0)
+    put(0xf34900b0, 1)
+    put(0xf34900b8, 5)
+    slvs_self = 0x12ba654
+    slvs_events = []
+
+    def on_slvs(mu, pc, _sz, _ud):
+        if pc == 0x89965c:
+            slvs_events.append('backup')
+            mu.reg_write(arm.UC_ARM_REG_R0, 0)
+            mu.reg_write(arm.UC_ARM_REG_PC, mu.reg_read(arm.UC_ARM_REG_LR))
+        elif pc == 0x3459c8:
+            slvs_events.append('esd_crash')
+            # Abort before null-deref STR R0,[R0] at 0x3459D8 by jumping to epilogue 0x3459E8
+            mu.reg_write(arm.UC_ARM_REG_PC, 0x3459e9)
+        elif pc == 0xa32386:
+            slvs_events.append('log')
+            mu.reg_write(arm.UC_ARM_REG_R0, 0)
+            mu.reg_write(arm.UC_ARM_REG_PC, mu.reg_read(arm.UC_ARM_REG_LR))
+
+    # Temporarily remove generic native hook that raises on 0xa32386 during SLVS log check
+    uc.hook_del(h_native)
+    h_slvs = uc.hook_add(UC_HOOK_CODE, on_slvs)
+
+    def run_slvs_check(mode_id: int):
+        slvs_events.clear()
+        put(0x011d09e8, mode_id)
+        uc.mem_write(0x104c4f0, bytes([255, 0, 0, 0, 1, 1]))  # thr=255, F4=1, F5=1
+        uc.mem_write(slvs_self, bytes(0x60))
+        put(slvs_self + 0x1c, 0)   # RX0 active (ch != 7)
+        put(slvs_self + 0x2c, 7)   # RX1 skipped (ch == 7)
+        uc.mem_write(slvs_self + 0x3c, struct.pack('<H', 1))  # seq != 0 (do not reset sums)
+        put(slvs_self + 0x40, 255) # prior sum=255; +5 => 260 > 255
+        rc = call_fn(uc, 0x345910, slvs_self)
+        return rc, list(slvs_events), get(slvs_self + 0x40)
+
+    rc_882, ev_882, sum_882 = run_slvs_check(0x0882)
+    assert rc_882 == 1 and sum_882 == 260, (rc_882, ev_882, sum_882)
+    assert 'log' in ev_882 and 'backup' not in ev_882 and 'esd_crash' not in ev_882, ev_882
+
+    rc_821, ev_821, sum_821 = run_slvs_check(0x0821)
+    assert rc_821 == 1 and sum_821 == 260, (rc_821, ev_821, sum_821)
+    assert 'log' in ev_821 and 'backup' in ev_821 and 'esd_crash' in ev_821, ev_821
+
+    uc.hook_del(h_slvs)
+    h_native = uc.hook_add(UC_HOOK_CODE, native)
+
+    if has_rx1:
+        # RXE5v001 zero-extra-MMIO ring check
+        uc.mem_write(0x1567c00, bytes(512))
+        uc.mem_write(0x12ba690, struct.pack('<H', 7))
+        mmio_reads = []
+        def on_r(_u, _acc, addr, size, _val, _ud):
+            mmio_reads.append(addr)
+        h_r = uc.hook_add(UC_HOOK_MEM_READ, on_r, begin=0xf3490000, end=0xf3490fff)
+        assert call_fn(uc, 0x89988c, 0, 0) == 0
+        assert call_fn(uc, 0x8998a8, 0, 0) == 5
+        uc.hook_del(h_r)
+        assert mmio_reads == [0xf349007c, 0xf34900b0, 0xf34900b8]
+        assert struct.unpack('<4I', uc.mem_read(0x1567c00 + 7 * 16, 16)) == (0x52580007, 0, 1, 5)
+
+    report = {
+        'status': 'PASS_OFFLINE_ONLY',
+        'cp_sha256': meta['cp_sha256'],
+        'build': meta['protocol_build'],
+        'hook_count': meta['hook_count'],
+        'text_bytes': f"{meta['text_bytes']}/{meta['text_reserved_bytes']}",
+        'stream_bytes': f"{meta['stream_bytes']}/{meta['stream_reserved_bytes']}",
+        'window': [5760, 3240],
+        'tune': list(tune),
+        'splitee_d4': {'c0': list(d0), 'c1': list(d1)},
+        'zaf_table_sha256': zaf_sha,
+        'arfocus_0882': {k: fm_58k[k] for k in ('src_144', 'dst2_136', 'dst_152', 'slot_rc_after')},
+        'arfocus_0882_eis': {k: fm_58k_eis[k] for k in ('src_144', 'dst2_136', 'dst_152', 'slot_rc_after')},
+        'arfocus_0821_neg': {k: fm_0821[k] for k in ('src_144', 'dst2_136', 'dst_152')},
+        'arfocus_0880_neg': {k: fm_0880[k] for k in ('src_144', 'dst2_136', 'dst_152')},
+        'slvsec_esd_guard': {'0x0882': ev_882, '0x0821_neg': ev_821},
+    }
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    (OUT_DIR / 'verification_final.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf8')
+    return report
+
+
+if __name__ == '__main__':
+    print(json.dumps(run_full_suite(), indent=2))

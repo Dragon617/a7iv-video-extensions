@@ -1,67 +1,57 @@
-# Agent Deployment Guide: Backup to One-Step Full SD Flash
+# Agent Runbook: Local Official-6.02 Rebuild & One-Step Flashing
 
 [简体中文](AGENTS.md) | English
 
-This repository publishes public video extension patches for the **Sony ILCE-7M4 (based on official firmware Ver. 6.02)**. Public releases **always use a complete, stock-6.02-based full SD update package (one-step flashing of CP + both AP libraries, with no SSH and no CP-only / AP-SSH split deployment)**.
+This repository publishes open-source code and classified patches for **Sony ILCE-7M4 (based on official firmware Ver. 6.02)**. **No prebuilt `BODYDATA.DAT` firmware packages are hosted here.** Users extract their own official Sony Ver. 6.02 binaries, rebuild the three patched components locally via `patch/apply.py` (or cross-compile from `src/`), and package a complete stock-6.02-based full SD update locally (one-step install of CP + both AP libraries, without SSH).
 
-Users can run `patch/apply.py` offline on a computer at any time. When a user asks an AI agent to assist with camera deployment (partition backup, verifying/building the full SD package, verifier patching, and flashing), the agent MUST follow the exact order below and record actual commands and hashes at every step.
-
----
-
-## 1. Explain Risks, Confirm Hardware Setup & User Consent
-
-1. **State risks upfront**: Inform the user that write errors, power loss, or mismatched package/trust states can cause boot loops, recording failures, calibration loss, or permanent bricking—even with backups. Confirm the target body is a **spare test camera**, not a production camera.
-2. **Read pinned upstream docs first**: Before giving device instructions, read the pinned Erlla commit (`79c3663b1ac4fda98047c2c4f5769b9d60d25920`) documentation covering README, setup, wiring, partition backup, full firmware packaging, and verifier patching (both public and private signing certificates), and verify the local tool checkout matches that exact commit. [Pinned Commit](https://github.com/Erlla/sony-a7m4-custom-firmware/tree/79c3663b1ac4fda98047c2c4f5769b9d60d25920) · [Setup](https://github.com/Erlla/sony-a7m4-custom-firmware/blob/79c3663b1ac4fda98047c2c4f5769b9d60d25920/docs/setup.md) · [Wiring](https://github.com/Erlla/sony-a7m4-custom-firmware/blob/79c3663b1ac4fda98047c2c4f5769b9d60d25920/docs/wiring.md)
-3. **Check recovery hardware**: Ask whether the user has a compatible Multi flashing cable, RP2040-Zero boot bridge, working Fastboot host tools/drivers, a fully charged genuine battery, and sufficient offline backup storage:
-   - **With Multi hardware (strongly recommended)**: Verify the user can enter the recovery environment on this exact camera, then follow the full hardware-level backup workflow.
-   - **Without Multi hardware (proceed only with explicit user confirmation)**: Do NOT refuse outright; clearly explain the permanent-brick and repair risks of lacking hardware recovery, and **ask whether the user explicitly accepts proceeding without Multi hardware**. Continue only after explicit confirmation.
-4. **Authorization boundary**: Every device connection and write requires per-session user authorization. Record the camera model/identifier locally only; all physical camera operations are performed manually by the user.
+When asked to assist with deployment (partition backup, offline component rebuild, local full SD packaging, verifier patching, and flashing), the Agent MUST proceed strictly in the order below and log exact commands and SHA-256 digests at every step.
 
 ---
 
-## 2. Complete Local Partition Backups & Dual-Copy Verification First
+## 1. Disclose Risks, Check Hardware & Confirm Consent
 
-1. Follow the Erlla pinned-commit backup workflow matching the confirmed hardware path:
-   - **With Multi hardware**: Back up all eMMC partitions, `boot0`, `boot1`, partition table, and the camera's physical CP NOR.
-   - **Without Multi hardware (after explicit risk consent)**: Follow the Erlla workflow for available backups without Multi hardware, and explicitly list uncovered regions (such as physical CP NOR, `boot0`, `boot1`) and recovery limits.
-2. Verify backed-up partition names, counts, and byte lengths against the live partition table. Write a local manifest with camera ID, timestamp, sizes, and SHA-256 hashes. Copy the backup to a second offline medium and re-hash every file on the copy. Keep camera identifiers and backups strictly local.
-3. Report coverage, verification results, and recovery boundaries to the user. Pause immediately if camera identity is unclear, any hash mismatches, or available backups are incomplete. Under the no-Multi path, do not block solely on missing physical NOR, but reconfirm that the user accepts the recovery limits before proceeding.
+1. **Explicit Risk Disclosure**: Inform the user that write errors, power loss, or version/verifier mismatches can cause boot loops, recording failures, calibration loss, or permanent bricking—even with backups. Confirm the target body is a **spare test camera**, never a production camera.
+2. **Read Pinned Upstream Docs First**: Before issuing any hardware instructions, read the pinned Erlla commit (`79c3663b1ac4fda98047c2c4f5769b9d60d25920`) covering setup, wiring, backup, full firmware packaging, and verifier patching (public vs. private signing certificates), and verify commit hash consistency. [Pinned Commit](https://github.com/Erlla/sony-a7m4-custom-firmware/tree/79c3663b1ac4fda98047c2c4f5769b9d60d25920) · [Setup](https://github.com/Erlla/sony-a7m4-custom-firmware/blob/79c3663b1ac4fda98047c2c4f5769b9d60d25920/docs/setup.md) · [Wiring](https://github.com/Erlla/sony-a7m4-custom-firmware/blob/79c3663b1ac4fda98047c2c4f5769b9d60d25920/docs/wiring.md)
+3. **Check Flashing Hardware**: Verify whether the user has a Multi cable, RP2040-Zero boot bridge, working Fastboot tools/drivers, a fully charged genuine battery, and offline backup space:
+   - **With Multi hardware (strongly recommended)**: Verify recovery access and proceed with full hardware-level backup.
+   - **Without Multi hardware (requires explicit user consent)**: Do not refuse outright, but clearly state the permanent-brick and service-center risks without hardware recovery, and **wait for explicit consent** before proceeding with environment-available backup, local packaging, verifier patching, and SD flashing.
+4. **Authorization Boundary**: Every device connection and write requires per-action user confirmation. All physical button presses, card swaps, and battery cycles are performed manually by the user.
 
 ---
 
-## 3. Select & Verify the Full SD Package (Choose Source A or B)
+## 2. Complete Local Partition Backup & Dual-Copy Verification
 
-Explain the two full SD variants (**Standard `6.03`** vs. **Official-Return `6.01`**, see [CHANGELOG_EN.md](CHANGELOG_EN.md)) and let the user choose both the variant and source:
+1. Follow the pinned Erlla docs according to the user's hardware path:
+   - **With Multi hardware**: Back up full eMMC partitions, `boot0`, `boot1`, partition table, and physical CP NOR from the exact target body.
+   - **Without Multi hardware (consented)**: Capture all partitions available under the current environment and explicitly list uncovered areas (such as physical CP NOR, `boot0`, `boot1`) and recovery boundaries.
+2. Verify partition names, counts, and byte lengths against the partition table, generate a backup manifest (body ID, timestamp, sizes, SHA-256), duplicate to secondary offline storage, and recompute SHA-256 on the copy. Keep backups strictly local.
+3. Stop immediately if the source body is uncertain, any hash mismatches, or available backups are incomplete.
 
-### Source A: Pre-Built Full SD Release Package (Recommended)
+---
 
-1. Verify the downloaded `BODYDATA.DAT` (must be `757,480,856` bytes), `BODYDATA.DAT.sig`, and `A7M4_updater_public.pem`.
-2. Compare all SHA-256 digests against [CHANGELOG_EN.md](CHANGELOG_EN.md) from the same commit, and verify the detached signature with OpenSSL:
-   ```sh
-   openssl dgst -sha256 -verify A7M4_updater_public.pem -signature BODYDATA.DAT.sig BODYDATA.DAT
-   ```
-3. Optionally decode and cross-check the inner `nflasha8/CPAPP-B.BIN`, `nflasha15/lib/appFw.so`, and `nflasha15/lib/libmpr.so` SHA-256 digests against `README_EN.md`. Stop on any mismatch—never skip verification.
+## 3. Rebuild Components Offline & Package Full SD Locally from Official 6.02
 
-### Source B: Rebuild & Pack a Full SD Package Offline from Official 6.02
-
-1. Verify the SHA-256 digests of the user's three official 6.02 input files against `README_EN.md` and `patch/*.json` (`source_sha256`). Stop on any mismatch.
-2. Rebuild from the repository root and verify all three output SHA-256 digests against `target_sha256`:
+1. **Choose Package Header Variant**: Explain the two local build options:
+   - **Standard (`6.03`)**: Camera displays version `6.03` after update.
+   - **Official-Return (fixed `6.01`)**: Contains byte-identical feature components, but displays `6.01` with the stock Sony verifier restored so the user can later install unmodified Sony Ver. `6.02` via the normal SD update menu.
+2. **Verify Official Ver. 6.02 Inputs**: Verify all three stock Ver. 6.02 extracted files against `source_sha256` in `README_EN.md` and `patch/*.json`. Stop on any mismatch.
+3. **Rebuild the Three Core Components Offline**: Run from the repository root (`--out` must be a new directory) and confirm every output SHA-256 matches `target_sha256` in `README_EN.md` and `patch/*.json`:
    ```sh
    python patch/apply.py --base "official-6.02" --out "xavc-patched-components"
    ```
-3. Following the pinned Erlla full-package build documentation, start from the decoded official 6.02 plaintext image, replace `CPAPP-B.BIN` in `dev/nflasha8` and `lib/appFw.so` + `lib/libmpr.so` (as regular files) in `dev/nflasha15`, update the `dev/nflasha5` warm-boot marker (`WBI2 → WBI3`) and `part_image.sum`, set the header version (`6.03` or `6.01`) with recalculated CRC, then re-encrypt and sign the complete `BODYDATA.DAT`. **Never rename raw BIN/SO files to DAT, and do not use split CP-only/SSH deployment.**
+   (Advanced users may also cross-compile `CPAPP-B.BIN`, `appFw.so`, and `libmpr.so` from [src/README_EN.md](src/README_EN.md).)
+4. **Package Full `BODYDATA.DAT` Locally**: Following the pinned Erlla full-firmware build docs, start from the decoded official Ver. 6.02 plaintext image, replace `dev/nflasha8/CPAPP-B.BIN`, `dev/nflasha15/lib/appFw.so`, and `dev/nflasha15/lib/libmpr.so` (regular files, no SSH), update `dev/nflasha5` warm-boot marker (`WBI2 → WBI3`) and `part_image.sum`, write the chosen header version (`6.03` or `6.01`), recompute header CRC, encrypt/sign into a complete `757,480,856`-byte `BODYDATA.DAT`, and verify offline decoding and partition CRCs. **Never rename a BIN/SO to DAT, and do not use separate CP-only flashing.**
 
 ---
 
 ## 4. Choose Signing Certificate, Patch Verifier & Flash in One Step
 
-1. **Verifier patch (certificate choice first)**: Before guiding the verifier patch, explain **public certificate** vs. **private signing certificate** and wait for the user's explicit choice:
-   - **Public certificate**: Uses the shared project/community test key so Releases packages install directly without managing a private key. Because the key is public, a valid signature alone does not prove publisher identity—always cross-check published SHA-256 digests.
-   - **Private signing certificate**: User generates their own RSA key pair and signs the full `BODYDATA.DAT` themselves (Source B or re-signing). Higher trust isolation, but the user must safeguard the private key and re-sign future updates.
-   After confirmation, follow the pinned Erlla docs to apply the verifier patch.
-2. **Pre-flash summary & confirmation**: Present the final full `BODYDATA.DAT` version, size, SHA-256, signature check result, inner three-component hashes, backup manifest, and recovery boundaries. Confirm current firmware version requirements (e.g., `< 6.03` for Standard 6.03), genuine battery charge, and explicit user approval to write.
-3. **One-step SD flash & cold-boot verification**:
-   - Have the user copy the verified `BODYDATA.DAT` to the root of a freshly formatted spare SD card in Slot 1 and trigger the camera's Software Update menu. Do not interrupt power or remove the card.
-   - If any error, hang, or reboot occurs, preserve on-screen details and halt further writes.
-   - Once complete, instruct the user to **power off normally → unplug all external power/USB → remove and reinsert the battery for a cold boot**. Check the displayed firmware version, then test with a spare SD card: Extended Format switching, short recording & stop, 3.5K OG playback, custom LUT toggle, and desktop decoding.
-   - Remind the user that this full package restores the stock Sony verifier; if **Official-Return `6.01`** was installed, reverting to official Sony `6.02` is done via the normal SD update menu followed by a cold boot.
+1. **Choose Signing Certificate & Patch Verifier**: Before signing and patching the camera's verifier, explain **public certificate** vs. **private signing certificate** and wait for the user's choice:
+   - **Public community certificate**: Simple setup using the community test keypair, suitable only when paired with strict local hash verification.
+   - **Private signing certificate (recommended for self-built packages)**: Generate your own RSA-2048 keypair and sign your local `BODYDATA.DAT`; the camera trusts only firmware signed by your private key (keep the private key safe for future updates).
+2. **Pre-Flash Final Check**: Present the local `BODYDATA.DAT` version, byte size, SHA-256, offline decode/signature verification result, inner 3-component hashes, backup manifest, and recovery boundaries. Confirm the camera version satisfies the update condition, the genuine battery is fully charged, and the user confirms writing.
+3. **One-Step Flash & Cold-Boot Acceptance**:
+   - Have the user copy the verified `BODYDATA.DAT` to the root of a formatted spare SD card (Slot 1) and run the camera's software update menu without interrupting power or removing the card.
+   - If any error, stall, or abnormal reboot occurs, record screen state and pause immediately.
+   - After completion, instruct the user to **power off normally → disconnect all external power/USB → remove and reinsert the battery for a cold boot**. Verify the displayed version, then test on a spare card: Extended Format menu (5.8Kto4K / 5.8KtoHD in PAL 50p, 4K Full, 3.5K OG, 3.5K HD), short record/stop, 3.5K OG in-camera playback, custom LUT toggle, and desktop decoding.
+   - Remind the user that the full package restores the stock Sony verifier; if built as `6.01`, returning to stock later only requires running unmodified official Sony Ver. 6.02 `BODYDATA.DAT` via the camera menu.

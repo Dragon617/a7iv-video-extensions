@@ -49,7 +49,7 @@ static void zero(u8 *a, u32 n) {
     for (u32 i = 0; i < n; ++i) a[i] = 0;
 }
 static int request5002(const u8 *r) {
-    return word(r + 0x20u) == 0x5002u && !r[0xa4u] && !r[0xa8u] && !r[0xa9u];
+    return k60_stream_mode(word(r + 0x20u)) && !r[0xa4u] && !r[0xa8u] && !r[0xa9u];
 }
 static int positive_float(const u8 *p) {
     u32 n = word(p);
@@ -169,12 +169,31 @@ uint32_t k60_family_build(struct k60_split5002_family *f, const u8 *r) {
     f->aspect[1] = at(0x123dcf8u);
     in->target[0] = K60_INTERMEDIATE_WIDTH;
     in->target[1] = K60_INTERMEDIATE_HEIGHT;
+#ifdef K58_FRONTEND
+    if (word(r+0x20) == 0x882u) {
+        /* One immutable 4K intermediate for both final encoder profiles. HD
+         * uses the existing RC downsampler after the 5.76K -> 4K EE stage. */
+        if (half(r+0x50) != 5760 || half(r+0x62) != 3240 ||
+            word(r+0x24) < 300u || word(r+0x24) > 2000u || word(r+0x28) < 2000u || word(r+0x28) > 12000u)
+            return K60_SPLIT_INVALID;
+        in->target[0] = 3840;
+        in->target[1] = 2160;
+    }
+#endif
 
     u32 rc = k60_split5002_build(&f->pair, in);
     if (!rc && (f->aspect[0] != at(0x123dcf4u) || f->aspect[1] != at(0x123dcf8u)))
         rc = K60_SPLIT_INVALID;
     for (u32 side = 0; !rc && side < 2u; ++side) {
         const u8 *p = f->pair.config[side];
+#ifdef K58_FRONTEND
+        if (word(r+0x20) == 0x882u) {
+            const uint16_t *g = (const uint16_t *)(p+0xa24);
+            if (g[0] != side*1920u || g[1] || g[2] != 1920u || g[3] != 2160u)
+                rc = K60_SPLIT_INVALID;
+            continue;
+        }
+#endif
         if (!equal(p + 12, (const void *)0xc01cbcu, 68) ||
             !equal(p + 80, (const void *)0xc01d00u, 28) ||
             !equal(p + 108, (const void *)0xc01d1cu, 28) ||
@@ -193,11 +212,7 @@ uint32_t k60_family_build(struct k60_split5002_family *f, const u8 *r) {
 int k60_family_matches(const struct k60_split5002_family *f, const u8 *r) {
     return f &&
            __atomic_load_n(&f->publication, __ATOMIC_ACQUIRE) == K60_FAMILY_READY &&
-           equal(f->pair.request + 0x20, r + 0x20, 4) &&
-           equal(f->pair.request + 0x30, r + 0x30, 4) &&
-           equal(f->pair.request + 0x48, r + 0x48, 76) &&
-           f->pair.request[0xa4] == r[0xa4] &&
-           equal(f->pair.request + 0xa8, r + 0xa8, 2);
+           equal(f->pair.request, r, K60_SPLIT_REQUEST_SIZE);
 }
 
 void k60_family_geometry(const struct k60_split5002_family *f, u32 offset,
@@ -218,9 +233,7 @@ void k60_family_geometry(const struct k60_split5002_family *f, u32 offset,
 int k60_split5002_same_recipe(const u8 *a, const u8 *b) {
     if (!span_any(a, K60_SPLIT_REQUEST_SIZE) || !span_any(b, K60_SPLIT_REQUEST_SIZE))
         return 0;
-    return equal(a + 0x20, b + 0x20, 4) && equal(a + 0x30, b + 0x30, 4) &&
-           equal(a + 0x48, b + 0x48, 76) && a[0xa4] == b[0xa4] &&
-           equal(a + 0xa8, b + 0xa8, 2);
+    return equal(a, b, K60_SPLIT_REQUEST_SIZE);
 }
 
 static void projected(const u8 *a, const u8 *b, u32 off, uintptr_t leaf, uint16_t *out) {
@@ -239,9 +252,9 @@ static u32 rc_geometry_reuse(const struct k60_split5002_pair *p, const u8 *reque
         !separate(p, sizeof(*p), q, 80) ||
         !separate(source, 832, q, 80))
         return K60_SPLIT_INVALID;
-    if (p->ready != K60_SPLIT_PAIR_READY || word(source) != 0x5002u ||
+    if (p->ready != K60_SPLIT_PAIR_READY || !k60_stream_mode(word(source)) ||
         source[5] || source[6] || word(source + 0x14) != 2 || word(source + 0x18) != 2 ||
-        word(source + 0x1c) || word(source + 0x110) != 0x5002u ||
+        word(source + 0x1c) || word(source + 0x110) != word(source) ||
         !span_any(request, K60_SPLIT_REQUEST_SIZE) ||
         !equal(request, source + 0xf0, K60_SPLIT_REQUEST_SIZE) ||
         !k60_split5002_same_recipe(p->request, request) ||

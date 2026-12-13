@@ -67,7 +67,11 @@ k60_full_format_copy:
 #ifdef K60_FORMAT_PROFILES
     and r6,r5,#7
     sub r6,r6,#2
+#ifdef K58_FRONTEND
+    cmp r6,#4
+#else
     cmp r6,#2
+#endif
     it hi
     movhi r5,#0
 #endif

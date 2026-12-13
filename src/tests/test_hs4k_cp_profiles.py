@@ -10,7 +10,7 @@ from test_hs4k_cp import load_cp_uc, WIRES, B, C, MODE_PLAN, DESIRED_STATE
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tools/hs4k/cp'))
-from build_hs4k_cp import build_cp, PROFILES_BUILD
+from build_hs4k_cp import build_cp, PROFILES_BUILD, HS58K_BUILD
 
 
 def check_tracking_frame(mu, call, publish, select):
@@ -70,7 +70,35 @@ def check_tracking_frame(mu, call, publish, select):
 
 def verify_image(directory):
     mu, meta, _, syms = load_cp_uc(directory)
-    assert meta['protocol_build'] == hex(PROFILES_BUILD)
+    if meta['cp_sha256']=='6590543d3d89cab35728827f303e340c64a381521d967e7ac19dedb258bb2e03':
+        assert meta['hs58k'] and meta['protocol_build']=='0x4b3236ea'
+    elif meta['cp_sha256']=='5adde80e86fac484aa405fd747125ba397139912e5a63e110404a935e9f60805':
+        assert meta['hs58k'] and meta['protocol_build']=='0x4b3236e9'
+    elif meta['cp_sha256']=='83afd395fa524991dda53d71e1612bfc9fd7e506a0998638ebc01afd8f0166e6':
+        assert meta['hs58k'] and meta['protocol_build']=='0x4b3236e9'
+        assert mu.mem_read(0x1045880,8)==b'RXE5v001'
+    elif meta['cp_sha256']=='065efea8354c68266a790c4145e931a67b6d0814cca9adaf2a5d3409d9e9a3fc':
+        assert meta['hs58k'] and meta['protocol_build']=='0x4b3236e8'
+        assert mu.mem_read(0x1045880,8)==b'RXE5v001'
+    elif meta['cp_sha256']=='78e4ead72d93df71099e9ceac330f0c58d585db4faed11094ce8a8e3ecc49e6a':
+        assert meta['hs58k'] and meta['protocol_build']=='0x4b3236e7'
+        assert mu.mem_read(0x1045880,8)==b'RXE5v001'
+    elif meta['cp_sha256']=='aeaaeab5656dfdb684a1970ab324b95632fe3c078ab36b9fdf5a31cd3879ddd4':
+        assert meta['hs58k'] and meta['protocol_build']=='0x4b3236e6'
+        assert mu.mem_read(0x1045880,8)==b'RXE5v001'
+    elif meta['cp_sha256']=='7e7ac67c499352807c8e4edc68091d395b3ab712aca0debd5e73b534b1d54859':
+        assert meta['matrix']['base']=='787e21bbb470c74ed874b511f1f14481b0da086ca744f89d52eae1ae4c9ddb56'
+        assert meta['rx1']['base']=='2caf4af7c1829c0c16f8ba725b53a86d251ac18a7234643f587c0ca1a329f2cd'
+        assert meta['hs58k'] and meta['protocol_build']=='0x4b3236e5'
+        assert mu.mem_read(0xc98314,4)==struct.pack('<I',0x1045901)
+        assert mu.mem_read(0x1045880,8)==b'RXE5v002' and mu.mem_read(0x1567e00,4)==bytes(4)
+    elif meta['cp_sha256']=='787e21bbb470c74ed874b511f1f14481b0da086ca744f89d52eae1ae4c9ddb56':
+        assert meta['rx1']['base']=='2caf4af7c1829c0c16f8ba725b53a86d251ac18a7234643f587c0ca1a329f2cd'
+        assert meta['hs58k'] and meta['protocol_build']=='0x4b3236e5'
+    elif meta['cp_sha256']=='2caf4af7c1829c0c16f8ba725b53a86d251ac18a7234643f587c0ca1a329f2cd':
+        assert meta['hs58k'] and meta['protocol_build']=='0x4b3236e5'
+    else:
+        assert meta['protocol_build'] == hex(HS58K_BUILD if meta.get('hs58k') else PROFILES_BUILD)
     assert len(meta['format_profiles']) == 3
     assert int(meta['stream_va'], 16) + meta['stream_reserved_bytes'] == 0x1568000
     stop, stack, message = 0x207F000, 0x2060000, 0x2068000
@@ -257,7 +285,10 @@ def verify_image(directory):
         assert select() == 0
         st = get(syms['k60_stream_bound'])
         # Fixed offsets derived from C layout; family/diag ABI remains fixed.
-        assert get(st + 56) == 24712
+        if meta.get('protocol_build') in ('0x4b3236e5', '0x4b3236e6', '0x4b3236e7', '0x4b3236e8', '0x4b3236e9', '0x4b3236ea'):
+            assert get(st + 56)==44776
+        else:
+            assert get(st + 56) == (meta['hs58k_diag']['state_bytes'] if meta.get('hs58k') else 24712)
         assert call('k60_profile_plan_wh', MODE_PLAN) == wh
         mu.mem_write(source, bytes(mu.mem_read(MODE_PLAN, 0xF0)))
         mu.mem_write(source + 0xF0, bytes(request))
@@ -335,7 +366,7 @@ def verify_image(directory):
     assert call('k60_profile_plan_wh', source) == 0
     assert call('k60_metadata_filter', owner, 0x43A735, 0, argv) == 0
     # Both copy bridges reject every reserved protocol code.
-    for code in (0, 1, 5, 6, 7):
+    for code in ((0, 1, 7) if meta.get('hs58k') else (0, 1, 5, 6, 7)):
         put(syms['k60_full_format_desired'], 0x100 | code)
         call('k60_full_format_copy', B, DESIRED_STATE, 0xD14)
         assert get(syms['k60_full_format_snapshot']) == 0

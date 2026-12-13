@@ -1,6 +1,6 @@
 /*
  * Native VFX MLUT (17x17x17 3D-LUT + Built-in Look + EI Gain) engine for ILCE-7M4.
- * Ported from A7C II (ILCE-7CM2 2.01) onto A7M4 6.02 ROM infrastructure.
+ * Runs on A7M4 6.02 ROM infrastructure.
  *
  * Freestanding Thumb-2 C: no .data, no .bss, no libgcc division helpers.
  * Runs in .stream (0x1564410+) via bridges in .text (0x10441e0+).
@@ -103,7 +103,7 @@ static void mlut_or(u32 ch, u32 off, u32 mask) {
 }
 
 static void mlut_clkrst_init(u32 ch) {
-    /* Exact A7C2 0xB82948 order: +0x04, +0x0C, +0x08, +0x00; bit0 then bit16 */
+    /* Hardware clock/reset init order: +0x04, +0x0C, +0x08, +0x00; bit0 then bit16 */
     static const u32 offs[4] = { 0x04u, 0x0Cu, 0x08u, 0x00u };
     for (u32 i = 0; i < 4u; ++i) {
         volatile u32 *p = mlut_reg(ch, offs[i]);
@@ -115,7 +115,7 @@ static void mlut_clkrst_init(u32 ch) {
 }
 
 static void mlut_clkrst_start(u32 ch) {
-    /* Exact A7C2 0xB829A8 order: +0x04, +0x0C, +0x08, +0x00 |= 1 */
+    /* Hardware clock/reset start order: +0x04, +0x0C, +0x08, +0x00 |= 1 */
     mlut_or(ch, 0x04u, 1u);
     mlut_or(ch, 0x0Cu, 1u);
     mlut_or(ch, 0x08u, 1u);
@@ -123,7 +123,7 @@ static void mlut_clkrst_start(u32 ch) {
 }
 
 static void mlut_clkrst_stop(u32 ch) {
-    /* Exact A7C2 ddl_VfxSetMlutOff: 0xB78A0E (+0x04 |= 1), 0xB78A8C (+0x0C |= 1) */
+    /* Hardware MLUT stop sequence: +0x04 |= 1, +0x0C |= 1 */
     mlut_or(ch, 0x04u, 1u);
     mlut_or(ch, 0x0Cu, 1u);
 }
@@ -192,7 +192,7 @@ static void mlut_zero_subblock(u32 ch, u32 desc_id) {
 
 static s32 mlut_uipc_post(u32 w0, u32 w1, u32 w2, u32 w3, u32 w5, u32 w6, u32 l3d_on) {
     void *buf = 0;
-    /* Exact A7C II 0xB83282 sequence: alloc(qid, &buf, 0x38, 0) -> set_msg_src(buf, qid) -> snd_msg(qid, buf) */
+    /* UIPC async message sequence: alloc(qid, &buf, 0x38, 0) -> set_msg_src(buf, qid) -> snd_msg(qid, buf) */
     s32 rc = CP_UIPC_ALLOC(MLUT_UIPC_QID, &buf, 0x38u, 0u);
     MLUT_DIAG[2] = (u32)rc;
     if (rc != 0 || !buf)
@@ -279,13 +279,13 @@ static s32 mlut_pre_ch(u32 ch) {
         vfx_set_sh1100_bit(ch, 21u, 1u);
         mlut_clkrst_init(ch);
     } else if (vfx_all_10fc_bypassed(ch)) {
-        /* Matches A7C2 a7c2_ddl_VfxSetMlutPre (0xBB2BCA): sub_BB2E22(ch)==0 means ALL bypassed.
+        /* ddl_VfxSetMlutPre guard: all 4 outputs must be bypassed before reconfiguration.
          * Only reset MLUT DATA path when already bypassed; resetting while active corrupts the live frame! */
         mlut_or(ch, 0x08u, 1u);
         mlut_clkrst_start(ch);
     }
     vfx_set_sh1100_bit(ch, 28u, 0u);
-    /* Disable MLUT sub-blocks before new Look/LUT DMA (matches A7C2 0xBB2D74..0xBB2DA4) */
+    /* Disable MLUT sub-blocks before new Look/LUT DMA */
     mlut_zero_subblock(ch, 3u);
     mlut_zero_subblock(ch, 4u);
     mlut_zero_subblock(ch, 5u);
@@ -334,7 +334,7 @@ static s32 mlut_ei_gain_ch(u32 ch, u32 ei, u32 base_iso) {
         return 1;
     if (!vfx_all_bit21_set(ch))
         return 8;
-    /* Exact A7C2 0xB7D08E fixed-point gain calculation */
+    /* Fixed-point EI gain calculation */
     u32 g = udiv32(ei << 9, base_iso) & 0xFFFFu;
     u32 shift = 0u;
     while (g >= 0x2000u) {
@@ -394,9 +394,9 @@ static s32 mlut_user_lut_ch(u32 ch, u64 ap_phys, u32 size_bytes, u32 lookname, u
     return 0;
 }
 
-/* A7C II sends a separate 124-byte DMA after the Look template. A7M4 lacks
- * that dispatcher case. Build the same single sequential register transfer
- * in Task 160, where the ROM DMA chain is serialized and waiting is legal.
+/* Transfer the 124-byte non-uniform grid config via DMA after the Look template.
+ * A7M4's stock dispatcher lacks that case, so build the single sequential register
+ * transfer in Task 160, where the ROM DMA chain is serialized and waiting is legal.
  * Only the final enable owns the success callback. */
 void k60_mlut_config_enable(u32 *msg) {
     /* The chain builder consumes only the three-word prefix of this single descriptor. */
@@ -462,7 +462,7 @@ s32 k60_mlut_off(u32 *handle_ptr) {
     if (resolve_handle(handle_ptr, &ch) != 0 || ch >= 7u)
         return 1;
     /* Do not kill MLUT clocks while cp_DesiredFormatState_G actively wants Embed LUT ON,
-     * or while VFX+0x10FC is still routing live pixels through MLUT (matches A7C2 0xBB30CE). */
+     * or while VFX+0x10FC is still routing live pixels through MLUT. */
     if (mlut_desired_lookname(0, 0, 0, 0) != 0u)
         return 0;
     if (!vfx_all_10fc_bypassed(ch))
@@ -475,7 +475,7 @@ s32 k60_mlut_off(u32 *handle_ptr) {
 }
 
 /* 7. Per-frame / mode-start VSYNC-synchronized hook in sub_A95144 right before sub_A93DEE(v13, ch).
- * Matches A7C II a7c2_StartVfx (0x4E7EDC) + sub_BB387E: NEVER route pixels through MLUT while
+ * Per-VSYNC safety guard: NEVER route pixels through MLUT while
  * MLUT_FW_STATE != 2 or MLUT_DMA_PENDING != 0 or bit28 == 0 (eliminates switching flicker/bad blocks). */
 void k60_mlut_frame_apply(u32 *v13, u32 ch, const u32 *a1) {
     if (ch >= 4u || !v13 || !a1)
@@ -520,7 +520,7 @@ void k60_mlut_frame_apply(u32 *v13, u32 ch, const u32 *a1) {
         return;
     }
 
-    /* Per-output bypass routing (matches A7C II sub_BB516C):
+    /* Per-output bypass routing:
      *   - ready_on: g_apply==0 bakes ALL active outputs; g_apply==1 clears bypass ONLY on Monitor (i>=1).
      *   - drain_hold: follow per-frame a9[i] (a1[active_off[i] + 27]) from this frame's prepared slot. */
     static const u32 active_off[4] = { 0x150u / 4u, 0x1C0u / 4u, 0x230u / 4u, 0x2A0u / 4u };
@@ -539,7 +539,7 @@ void k60_mlut_frame_apply(u32 *v13, u32 ch, const u32 *a1) {
         return;
     }
 
-    /* Matches A7C2 sub_BB39AA: if all 4 outputs currently bypassed in VFX+0x10FC, kick MLUT DATA clk/rst */
+    /* If all 4 outputs are currently bypassed in VFX+0x10FC, kick MLUT DATA clk/rst */
     if (all_bypassed) {
         mlut_or(ch, 0x04u, 1u);
         mlut_or(ch, 0x0Cu, 1u);
@@ -547,7 +547,7 @@ void k60_mlut_frame_apply(u32 *v13, u32 ch, const u32 *a1) {
         mlut_clkrst_start(ch);
     }
 
-    /* Matches A7C2 sub_BB3A16: program MLUT tile W (+0x50) and H (+0x54) */
+    /* Program MLUT tile W (+0x50) and H (+0x54) */
     u32 w = a1[0x20u / 4u] & 0x7FFFu;
     u32 h = a1[0x24u / 4u] & 0x7FFFu;
     if (w != 0u && h != 0u) {

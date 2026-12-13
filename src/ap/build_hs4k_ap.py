@@ -437,6 +437,9 @@ def patch_appfw_custom_lut(raw: bytes) -> tuple[bytes, dict]:
     image[pp_off + 12:pp_off + 16] = b'\x01\x01\x01\x01'
     details['pplut_table_va'] = hex(PP_TABLE_VA)
 
+    # WARNING (2026-12-08/09 device-verified): NEVER redirect LUT storage to /cert/lut
+    # (/dev/nflasha12) or /log/lut (/dev/nflasha11) — both cause bootloop/hang on ILCE-7M4!
+    # ONLY /setting/lut (/dev/nflasha2: vfat rw,sync, verified on main 6.03) is safe.
     off_aaa, off_dir = va2off(STR_LUT_AAA_VA), va2off(STR_LUT_DIR_VA)
     assert image[off_aaa:off_aaa + 18] == b'/usr/data/lut/AAA\x00'
     assert image[off_dir:off_dir + 14] == b'/usr/data/lut\x00'
@@ -522,7 +525,7 @@ def patch_appfw_custom_lut(raw: bytes) -> tuple[bytes, dict]:
     return bytes(image), details
 
 
-def patch_appfw_ext_menu(raw: bytes) -> tuple[bytes, dict]:
+def patch_appfw_ext_menu(raw: bytes, *, hs58k: bool = False) -> tuple[bytes, dict]:
     """Install clean Zero-8K Extended Format + 3-profile CP/MPR/AV-CAM hooks."""
     elf = ELFFile(BytesIO(raw))
     loads = [s for s in elf.iter_segments() if s['p_type'] == 'PT_LOAD']
@@ -546,6 +549,8 @@ def patch_appfw_ext_menu(raw: bytes) -> tuple[bytes, dict]:
         ext_stage_hs_rate=0x1CCB6BC, ext_stage_hd_rate=0x1CCB5B4,
         ext_hs_rate_value=0x7FEAF48, ext_hd_rate_value=0x7FEAF98,
         ext_native_shd_rate=0x1C361D0,
+        ext_native_sihd_rate=0x1C362C0, ext_stage_sihd_rate=0x1CCB4AC,
+        ext_sihd_rate_value=0x7FEAFE8, ext_native_sihd_item_restr=0x1C836AC,
         ext_request=0x26D43FC, ext_request_rate=0x264E0B4, ext_service=0x7FC7C20,
         ext_enqueue_movie_format=0x24EF9BC, ext_enqueue_apsc=0x24F1014,
         ext_current_menu_id_ptr=0x28F18F0,
@@ -598,6 +603,7 @@ def patch_appfw_ext_menu(raw: bytes) -> tuple[bytes, dict]:
             ['aarch64-linux-gnu-gcc', '-Oz', '-fomit-frame-pointer', '-fPIE',
              '-ffreestanding', '-fno-stack-protector', '-fno-asynchronous-unwind-tables',
              '-fno-unwind-tables', '-fno-jump-tables', '-Wall', '-Wextra', '-Werror',
+             *(['-DK58_MENU'] if hs58k else []),
              '-I', linux(tmp),
              '-c', linux(AP_EXT_MENU_C), '-o', linux(obj)],
             ['aarch64-linux-gnu-ld', '-T', linux(ld), '-o', linux(binary), linux(obj)],
@@ -695,7 +701,11 @@ def patch_appfw_ext_menu(raw: bytes) -> tuple[bytes, dict]:
         slots=[dict(name=n, va=hex(va), capacity=size, bytes=len(blobs[n])) for n, va, size, _ in all_slots],
         bss=[hex(EXT_BSS_VA), hex(EXT_BSS_END)],
         raw_page=1589, logical_menu=1567,
-        items=[5593, 5594, 5595, 5596], rows=4,
+        items=list(range(5593, 5599 if hs58k else 5597)), rows=6 if hs58k else 4,
+        hs58k=hs58k,
+        hs58k_profiles=(dict(hs4k=dict(name='XAVC HS 5.8Kto4K', tag=0xA9, native_format=6),
+                             sihd=dict(name='XAVC HS 5.8KtoHD', tag=0xAA, native_format=10))
+                       if hs58k else None),
         restriction_callback=4231,
         hooks=len(hooks),
         av_cam_35k=av_meta,
@@ -773,13 +783,13 @@ def patch_libmpr_35k(raw: bytes) -> tuple[bytes, dict]:
 
 
 def build_ap(output: Path = DEFAULT_OUTPUT, *, appfw_src: Path = OFFICIAL_APPFW,
-             libmpr_src: Path = OFFICIAL_LIBMPR) -> dict:
+             libmpr_src: Path = OFFICIAL_LIBMPR, hs58k: bool = False) -> dict:
     src_appfw = appfw_src.read_bytes()
     assert sha(src_appfw) == OFFICIAL_APPFW_SHA256, 'appFw.so does not match official 6.02 baseline'
     src_libmpr = libmpr_src.read_bytes()
 
     patched_appfw, lut_details = patch_appfw_custom_lut(src_appfw)
-    patched_appfw, ext_details = patch_appfw_ext_menu(patched_appfw)
+    patched_appfw, ext_details = patch_appfw_ext_menu(patched_appfw, hs58k=hs58k)
     patched_libmpr, mpr_details = patch_libmpr_35k(src_libmpr)
 
     (output / 'lib').mkdir(parents=True, exist_ok=True)
@@ -789,6 +799,7 @@ def build_ap(output: Path = DEFAULT_OUTPUT, *, appfw_src: Path = OFFICIAL_APPFW,
     manifest = {
         'architecture': 'zero_8k_clean_ap_v2',
         'cp_abi': 138,
+        'required_cp_build': '0x4b3236d3' if hs58k else None,
         'uxc_modified': 0,
         'files': {
             'lib/appFw.so': {
@@ -816,13 +827,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument('--overwrite', action='store_true')
+    parser.add_argument('--hs58k', action='store_true', help='Development 5.8K menus; requires matching independent CP frontend')
     parser.add_argument('--fast', action='store_true', help='Kept for CLI compatibility (zero UXC files modified)')
     args = parser.parse_args()
     output = args.output.resolve()
     if output.exists() and not args.overwrite:
         parser.error(f'output exists (pass --overwrite): {output}')
 
-    manifest = build_ap(output)
+    manifest = build_ap(output, hs58k=args.hs58k)
     lut = manifest['custom_lut']
     ext = manifest['extended_format']
     mpr = manifest['libmpr_35k']

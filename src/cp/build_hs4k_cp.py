@@ -42,6 +42,20 @@ CANVAS_BUILDS = {'3840x2560': 0x4B3236CF, '4032x2688': 0x4B3236D0}
 CANVASES = {'4352x2904': (4352, 2904), '4032x2688': (4032, 2688), '3840x2560': (3840, 2560)}
 OUTPUT_35K_BUILD = 0x4B3236D1
 PROFILES_BUILD = 0x4B3236D2
+HS58K_BUILD = 0x4b3236ea
+HS58K_SITES = (
+    ('k58_slvsec_policy_bridge', 0x3459bc, '53f14ef6'),
+    ('k58_arfocus_window_bridge', 0x9452c4, 'f0b503af'),
+    ('k58_upm_mode_bridge', 0x457c9c, 'f0b503af'),
+    ('k58_upm_check_bridge', 0xa24e68, 'f0b503af'),
+
+    ('k58_zpd_range_bridge', 0x93d37a, 'f0b503af'),
+
+    ('k58_zaf_table_bridge', 0x255FE4, '016845f21f02'),
+    ('k58_defaults_bridge', 0x2562E4, '45f22001'),
+    ('k58_main_descriptor_bridge', 0x255988, '016845f22002'),
+    ('k58_log_index_bridge', 0x89B9EA, '4cf2b061c0f20411'),
+)
 PROFILES_SITES = (
     ("k60_profile_prepared_wh", 0x431890, True, "d0f88000"),
     ("k60_profile_rc_wh", 0x4456B4, True, "d0f88800"),
@@ -172,9 +186,11 @@ def build_cp(out_dir: Path, include_lut: bool = True, abi: int = DEFAULT_ABI,
              build_id: int = DEFAULT_BUILD, overwrite: bool = False,
              distro: str = 'Ubuntu-26.04', event_trace: bool = False,
              intermediate_canvas: str = '4352x2904', enable_35k: bool = False,
-             format_profiles: bool = False) -> dict:
+             format_profiles: bool = False, hs58k: bool = False) -> dict:
+    if hs58k and (not format_profiles or build_id != HS58K_BUILD):
+        raise ValueError('5.8K requires format profiles and the distinct D3 build identity')
     if format_profiles and (enable_35k or event_trace or intermediate_canvas != "4352x2904" or
-                            abi != DEFAULT_ABI or build_id != PROFILES_BUILD):
+                            abi != DEFAULT_ABI or build_id != (HS58K_BUILD if hs58k else PROFILES_BUILD)):
         raise ValueError("format profiles require D2 identity, baseline canvas and no other experiment")
     if intermediate_canvas not in CANVASES:
         raise ValueError('unsupported intermediate canvas')
@@ -198,11 +214,15 @@ def build_cp(out_dir: Path, include_lut: bool = True, abi: int = DEFAULT_ABI,
     boot_dir.mkdir(parents=True, exist_ok=True)
 
     sources = ['hs4k_pipeline.c', 'hs4k_splitee.c', 'hs4k_ddx.c', 'hs4k_format.S', 'hs4k_hooks.S']
+    if hs58k:
+        sources += ['hs58k_catalog.c', 'hs58k_hooks.S']
     if include_lut:
         sources += ['vfx_mlut.c', 'vfx_mlut_hooks.S']
 
     source_paths = [HERE / name for name in sources]
     header_paths = [HERE / 'hs4k_splitee.h', HERE / 'hs4k_ddx.h', HERE / 'cp_boot.S']
+    if hs58k:
+        header_paths += [HERE / 'hs58k_catalog.h']
     if event_trace:
         source_paths += [HERE / 'hs4k_trace_hooks.S', MEMDBG / 'cp_event_trace.c']
         header_paths += [MEMDBG / 'cp_event_trace.h', MEMDBG / 'event_trace_wire.h']
@@ -220,6 +240,8 @@ def build_cp(out_dir: Path, include_lut: bool = True, abi: int = DEFAULT_ABI,
         cflags += ['-DK60_CP_EVENT_TRACE', '-I', MEMDBG]
     if format_profiles:
         cflags += ['-DK60_FORMAT_PROFILES']
+    if hs58k:
+        cflags += ['-DK58_FRONTEND']
     if enable_35k:
         cflags += ['-DK60_ENABLE_35K']
     if intermediate_canvas != '4352x2904':
@@ -233,6 +255,7 @@ def build_cp(out_dir: Path, include_lut: bool = True, abi: int = DEFAULT_ABI,
 
     bl_sites = CORE_BL_SITES + (TRACE_SITES if event_trace else ())
     roots = [
+        *([s[0] for s in HS58K_SITES] + ['k58_stage_bytes', 'k58_tune'] if hs58k else []),
         'k60_stream_query',
         'k60_ddx_project',
         'k60_ddx_select',
@@ -253,6 +276,7 @@ def build_cp(out_dir: Path, include_lut: bool = True, abi: int = DEFAULT_ABI,
         f'  .text {CODE:#x} : {{\n'
         '    *(.text.preflight_bridges) *(.text.stream_bridges) *(.text.terminal_hooks)\n'
         '    *(.text.sensor*) *(.text.stream_hooks) *(.text.stage2_stack)\n'
+        '    *(.text.k58_hooks)\n'
         f'    *(.text.rc_prepare) *(.text.pfr_dmm) *(.text.subout2_gate) *(.text.mode_preflight) {mlut_sec} {trace_sec}\n'
         '    *(.text.vd_reference)\n'
         '  }\n'
@@ -280,7 +304,7 @@ def build_cp(out_dir: Path, include_lut: bool = True, abi: int = DEFAULT_ABI,
         undef = [s.name for s in syms if s.name and s['st_shndx'] == 'SHN_UNDEF']
         if undef:
             raise RuntimeError(f'undefined symbols: {undef}')
-        symbols = {s.name: s['st_value'] for s in syms if s.name.startswith('k60_')}
+        symbols = {s.name: s['st_value'] for s in syms if s.name.startswith(('k60_', 'k58_'))}
         assert symbols['k60_stream_bound'] == BINDING, hex(symbols['k60_stream_bound'])
 
     blobs = {}
@@ -339,6 +363,15 @@ def build_cp(out_dir: Path, include_lut: bool = True, abi: int = DEFAULT_ABI,
         assert raw[va - BASE:va - BASE + 4] == struct.pack('<I', 0x6C9145), hex(va)
         edits.append((va, struct.pack('<I', symbols['k60_stream_query'] | 1)))
 
+    if hs58k:
+        for name, va, expected in HS58K_SITES:
+            old = bytes.fromhex(expected)
+            assert raw[va-BASE:va-BASE+len(old)] == old, (name, hex(va))
+            edits.append((va, thumb_branch(va, symbols[name]) + bytes.fromhex('00bf')*((len(old)-4)//2)))
+        va = 0xC98314
+        assert raw[va-BASE:va-BASE+4] == struct.pack('<I',0x89AA87)
+        edits.append((va,struct.pack('<I',symbols['k58_stage_bytes']|1)))
+
     # Apply non-overlapping edits and verify reversible patch invariant
     candidate = bytearray(raw)
     changes, spans = [], []
@@ -396,6 +429,14 @@ def build_cp(out_dir: Path, include_lut: bool = True, abi: int = DEFAULT_ABI,
         manifest['format_profiles'] = [
             {'tag': tag, 'code': code, 'width': w, 'height': h, 'wh': hex(w | h << 16)}
             for tag, code, w, h in ((0xA6, 2, 3840, 2160), (0xA7, 3, 3456, 2304), (0xA8, 4, 1920, 1080))]
+    if hs58k:
+        manifest['hs58k'] = dict(mode='0x0882', catalog_index=30, tags=[0xA9,0xAA],
+            sensor_scan=[7008,3240], receiver=[5760,3240], crop_left=0,
+            ee_intermediate=[3840,2160], outputs=[[3840,2160],[1920,1080]],
+            fps=50, standard='PAL', installable=False,
+            status='EXPERIMENTAL_OFFLINE_VALIDATION_PENDING',
+            pending=['secondary/AF and exposure contract', 'full mode-transition regression',
+                     'physical valid pixels and 50 independent frames'])
     if enable_35k:
         manifest['experimental_output_profiles'] = ['3840x2160', '3840x2560', '3456x2304']
     if event_trace:
@@ -417,12 +458,15 @@ def main() -> int:
     parser.add_argument('--build-id', type=lambda s: int(s, 0))
     parser.add_argument('--event-trace', action='store_true', help='Include the optional CP task completion event ring')
     parser.add_argument('--format-profiles', action='store_true')
+    parser.add_argument('--hs58k', action='store_true', help='Experimental independent 5.8K PAL50 frontend; implies --format-profiles')
     parser.add_argument('--enable-35k', action='store_true',
                         help='Offline experimental 3456x2304 output whitelist; requires matching AP/AV profile, not a complete recording implementation')
     parser.add_argument('--intermediate-canvas', choices=tuple(CANVASES), default='4352x2904',
                         help='Experimental SplitEE canvas; final recording dimensions stay unchanged')
     parser.add_argument('--overwrite', action='store_true')
     args = parser.parse_args()
+    if args.hs58k:
+        args.format_profiles = True
     default_out, default_abi, default_build = ((TRACE_OUT, TRACE_ABI, TRACE_BUILD) if args.event_trace
                                                else (DEFAULT_OUT, DEFAULT_ABI, DEFAULT_BUILD))
     if args.intermediate_canvas != '4352x2904':
@@ -435,6 +479,9 @@ def main() -> int:
             parser.error('--format-profiles cannot be combined with other experiments')
         default_out = ROOT / 'build/dev/cp-hs4k-format-profiles'
         default_build = PROFILES_BUILD
+        if args.hs58k:
+            default_out = ROOT / 'build/dev/cp-hs58k'
+            default_build = HS58K_BUILD
     if args.enable_35k:
         if args.event_trace or args.intermediate_canvas != '4352x2904':
             parser.error('--enable-35k requires baseline canvas and no event trace')
@@ -445,7 +492,7 @@ def main() -> int:
                  build_id=default_build if args.build_id is None else args.build_id,
                  overwrite=args.overwrite, event_trace=args.event_trace,
                  intermediate_canvas=args.intermediate_canvas, enable_35k=args.enable_35k,
-                 format_profiles=args.format_profiles)
+                 format_profiles=args.format_profiles, hs58k=args.hs58k)
     print(json.dumps({
         'profile': m['profile'],
         'protocol_abi': m['protocol_abi'],

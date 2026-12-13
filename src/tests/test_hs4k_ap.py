@@ -2,7 +2,7 @@
 
 Exercises:
   1. Zero-8K baseline integrity (stock 8K row untouched, zero UXC edits, zero extra .rela.dyn).
-  2. Custom LUT avail stubs (2/3/19), 11 .rela.dyn relocs, /setting/lut storage redirect, 33 option-row gates,
+  2. Custom LUT avail stubs (2/3/19), 11 .rela.dyn relocs, /setting/lut storage redirect (NEVER /cert/lut or /log/lut), 33 option-row gates,
      all 4 AP->CP LUT1 UIPC hooks, S-Log3 ISP 0x4056/0x402F/0x4010/0x4029/0x4063 sync & boot/wake Bulk4063Post replay.
   3. Zero-8K Extended Format (format=6) wire/MPR/S35/HUD/interlock/AV-CAM hooks in Unicorn:
      - 0xA6 (4K FULL), 0xA7 (3.5K 3:2), 0xA8 (HD 3.5K) wire tags + NTSC 60p / PAL 50p
@@ -473,6 +473,8 @@ def verify_ap(ap_dir: Path, check_wires: bool = True) -> dict:
     for limit in (2, 3, 19):
         va = int(lut['stubs'][f'avail_lt_{limit}'], 16)
         assert run64(va, 0) == 1 and run64(va, limit - 1) == 1 and run64(va, limit) == 0
+    assert bytes(mu.mem_read(0x4B95C6B, 13)) == b'/setting/lut\x00'
+    assert bytes(mu.mem_read(0x4B95C59, 17)) == b'/setting/lut/AAA\x00'
     assert run64(0x313A8E8) == 0 and mkdir_calls == [('/setting/lut', '0o755'), ('/setting/lut/AAA', '0o755')]
     assert run64(0x313A938) == 0
     cases.append('lut_avail_stubs_and_storage_verified')

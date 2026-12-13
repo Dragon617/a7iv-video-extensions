@@ -5,9 +5,9 @@
 > [!WARNING]
 > **Do NOT flash this firmware onto a production camera.** Never install it on any body used for client shoots, commercial delivery, live streaming, or mission-critical work. Use only on a spare test camera whose permanent loss you can accept. Flashing experimental firmware carries risks of boot loops, permanent bricking, recording failure, or footage loss. Read the full [Safety Notice & Disclaimer](#safety-notice--disclaimer) below.
 
-Video feature extensions for the **Sony α7 IV (ILCE-7M4, based on official firmware Ver. 6.02)**, adding three extended recording formats, 3:2 Open Gate, extended-format bad-pixel mapping, and native custom 3D-LUT support.
+Video feature extensions for the **Sony α7 IV (ILCE-7M4, based on official firmware Ver. 6.02)**. **5.8K oversampled 4K/HD 50p core development is now complete and merged into `main`**, supporting five extended recording formats (**5.8Kto4K / 5.8KtoHD / 4K Full / 3.5K OG / 3.5K HD**), extended-format bad-pixel mapping, and native custom 3D-LUT support.
 
-**Every public release is delivered as a complete, stock-6.02-based full SD update package (one-step install of patched CP + AP libraries, with no SSH and no separate CP-only/SSH deployment).** Releases and distribution channels provide two complete `BODYDATA.DAT` packages (**Standard 6.03** and **Official-Return 6.01**) along with detached signatures (`.sig`) and the public key. This repository also publishes byte-level JSON diffs, a zero-dependency Python rebuild script, and [Core Code Implementation Principles](docs/technical/en/README.md) for independent offline verification, review, or self-building.
+**This repository does NOT redistribute any prebuilt `BODYDATA.DAT` firmware binaries—it publishes only classified JSON diffs, open-source code, and technical documentation.** Users extract their own official Sony Ver. 6.02 firmware, rebuild the patched components locally with zero-dependency [patch/apply.py](patch/apply.py), and follow [AGENTS_EN.md](AGENTS_EN.md) with an AI agent to assist backup, local full SD packaging, and safe flashing.
 
 ---
 
@@ -15,14 +15,15 @@ Video feature extensions for the **Sony α7 IV (ILCE-7M4, based on official firm
 
 | Feature | Shooting Experience & Output | Shooter Guide & Patch Details |
 | --- | --- | --- |
-| **Extended Format Menu** | Adds a dedicated **Extended Format** submenu in Movie mode with cold-boot persistence; selecting any stock format exits automatically; hidden in Photo / S&Q modes | [Selection, Switching & Boot Restore](features/en/extended-format.md) |
-| **XAVC HS 4K Full** | Records **3840×2160 (16:9, HEVC)** via the `0x5002` path in PAL 50p / NTSC 59.94p; works concurrently with S-Log3 and custom 3D-LUTs | [4K Recording & Validation Scope](features/en/4k-full.md) |
+| **Extended Format Menu** | Adds a dedicated **Extended Format** submenu (5 profiles) in Movie mode with cold-boot persistence; selecting any stock format exits automatically; isolated in Photo / Direct Rec / S&Q modes | [Selection, Switching & Boot Restore](features/en/extended-format.md) |
+| **XAVC HS 5.8K Oversampled** | **Completed**: Uses an independent `0x0882` (`5760×3240`) pipeline to oversample **3840×2160 HEVC (`5.8Kto4K`)** and **1920×1080 All-Intra (`5.8KtoHD`)** in PAL 50p with full-screen AF, native 4K Focus Map margins, and long-rec link guard | [5.8K Oversampled Guide](features/en/5k8-oversampled.md) |
+| **XAVC HS 4K Full** | Records **3840×2160 (16:9, HEVC)** via `0x5002` in PAL 50p / NTSC 59.94p; supports Breathing Compensation and custom 3D-LUTs | [4K Recording & Validation Scope](features/en/4k-full.md) |
 | **XAVC HS 3.5K OG** | **3456×2304 (3:2, HEVC)** Open Gate recording with 3:2 LCD/EVF live view, native 3:2 in-camera playback, synced XML metadata, 65×31 full-height Focus Map, and rear LCD touch-tracking frame | [Open Gate Shooting, Framing & Playback](features/en/open-gate.md) |
 | **XAVC S 3.5K HD** | Downscales the 3.5K readout path to **1920×1080 (16:9, H.264)** in 50p / 59.94p with three standard recording settings | [HD Direct Delivery](features/en/3k5-hd.md) |
 | **Extended Bad-Pixel Mapping** | Automatically projects the camera's own factory and user defect tables onto the split-window frontend to suppress fixed hot pixels (no manual setup required) | [Dark-Frame Results & Mapping](features/en/bad-pixels.md) |
-| **Native Custom 3D-LUT** | Imports `.cube` files (`User1–User16`) plus built-in `s709` / `709(800%)`, with S-Log3 monitoring split, MP4 embedded LUTs, baked PPLUT direct output, Base ISO 800 alignment, and cold-boot auto-restore | [LUT Import, Monitoring & Direct Output](features/en/custom-lut.md) |
+| **Native Custom 3D-LUT** | Imports `.cube` files (`User1–User16`) plus built-in `s709` / `709(800%)`, with S-Log3 monitoring split, MP4 embedded LUTs, baked PPLUT direct output, Base ISO 800 alignment, S-Log3 tail-frame drain hold, and cold-boot auto-restore | [LUT Import, Monitoring & Direct Output](features/en/custom-lut.md) |
 
-> For code-level deep dives into AP/CP protocol & zero-UXC menu injection, the `0x5002` SplitEE pipeline (incl. Breathing Comp L2 reconfig), end-to-end 3:2 Open Gate, hardware 17³ VFX MLUT, ISP multi-output & DMM domains, recording/codec backend (MPR/AVBBC/Imola2), CP mode decision, SplitEE bad-pixel re-projection, and offline Unicorn/QEMU testing, see **[Core Code Implementation & Pipeline Manuals (docs/technical/en/)](docs/technical/en/README.md)** (9 technical guides with Mermaid architecture diagrams).
+> For code-level deep dives into AP/CP protocols, zero-UXC menu injection, the 5.8K / `0x5002` SplitEE pipelines, end-to-end 3:2 Open Gate, hardware 17³ VFX MLUT, ISP multi-output/DMM domains, and offline Unicorn/QEMU testing, see **[Core Code Implementation & Pipeline Manuals (docs/technical/en/)](docs/technical/en/README.md)** (9 guides with Mermaid architecture diagrams) or browse **[Main-Branch Source Code (src/)](src/README_EN.md)**.
 
 ### Theoretical Sensor Readout Times
 
@@ -34,51 +35,36 @@ The chart below compares theoretical sensor readout times derived from active ro
 
 ```text
 a7iv-video-extensions/
-├── README.md / README_EN.md       # Project overview, offline rebuild & deployment guide
-├── AGENTS.md / AGENTS_EN.md       # AI agent safe deployment runbook
-├── CHANGELOG.md / CHANGELOG_EN.md # Release notes, checksums & verification status
+├── README.md / README_EN.md       # Project overview, AI-assisted build & offline rebuild guide
+├── AGENTS.md / AGENTS_EN.md       # AI agent safe local build & deployment runbook
+├── CHANGELOG.md / CHANGELOG_EN.md # Release notes, component checksums & verification status
 ├── assets/                        # Charts and static media assets
 ├── features/                      # Shooter-facing feature guides (with en/ translations)
 ├── docs/technical/                # Developer code-level docs & architecture diagrams (with en/)
-├── src/                           # Stable main-branch source code (AP/CP C & ASM, builders, tests)
+├── src/                           # Stable main-branch source code (AP/CP incl. 5.8K, builders, tests)
 └── patch/                         # Zero-dependency apply.py & classified JSON diffs
 ```
 
 ---
 
-## Two Full SD Package Options for First-Time Installation (Current: 6.03)
+## AI-Agent-Assisted Local Build & Deployment (Only Supported Workflow)
 
-Each public release provides **two complete SD update packages containing byte-identical CP and AP feature payloads** (both retain the stock 6.02 boot, authentication, and updater components, with no SSH). Choose one for first-time installation:
+This repository does not host prebuilt `BODYDATA.DAT` packages. Open this repository in **Codex, WorkBuddy, or Antigravity** and send the prompt below to your AI agent. The agent will follow [AGENTS_EN.md](AGENTS_EN.md) step by step to help you back up, rebuild from official Ver. 6.02, package locally, and flash safely. **All physical camera operations and write confirmations must be performed manually by you.**
 
-| Release Variant | Displayed Version | File Size | Recommended Use |
-| --- | --- | ---: | --- |
-| **Standard (`6.03`)** | `6.03` | 757,480,856 B | Long-term testing of current extensions; follow future release notes for subsequent upgrades |
-| **Official-Return (`6.01`)** | `6.01` | 757,480,856 B | Identical 6.03 feature set, but reports version `6.01` with the stock Sony verifier restored so you can **return to unmodified Sony Ver. 6.02 via the camera's normal SD update menu** (requires a camera that still boots into the update menu; return path pending spare-body verification) |
+> Please read `README_EN.md`, `AGENTS_EN.md`, `CHANGELOG_EN.md`, and the pinned Erlla repository docs for backup, full firmware packaging, and verifier patching. First explain the risks, confirm this is a spare test camera, and ask whether I have Multi flashing hardware (if not, explain the permanent-brick risks clearly and wait for my explicit consent before continuing). Guide me through local partition backup and dual-copy SHA-256 verification, then help me extract the three stock Ver. 6.02 binaries, run `python patch/apply.py` to rebuild and verify all output SHA-256 digests, choose between building a Standard `6.03` or Official-Return `6.01` full SD package locally, explain the difference between the public community certificate and a private signing certificate so I can choose one, and walk me through local packaging, verifier patching, final `BODYDATA.DAT` verification, one-step full SD flashing, and cold-boot testing. Before any device write, list the exact scope and wait for my confirmation.
 
-> Full `BODYDATA.DAT` SHA-256 digests, detached `.sig` hashes, public key fingerprints, and test status are recorded in [CHANGELOG_EN.md](CHANGELOG_EN.md).
-
----
-
-## Deploying on a Spare Test Camera (One-Step Full SD Package)
-
-Open this repository in **Codex, WorkBuddy, or Antigravity** and send the prompt below to your AI agent. The agent will follow [AGENTS_EN.md](AGENTS_EN.md) step by step. **All physical camera operations and write confirmations must be performed manually by you.**
-
-> Please read `README_EN.md`, `AGENTS_EN.md`, `CHANGELOG_EN.md`, and the pinned Erlla repository docs for backup, full firmware packaging, and verifier patching. First explain the risks, confirm this is a spare test camera, and ask whether I have Multi flashing hardware (if not, explain the permanent-brick risks clearly and wait for my explicit consent before continuing). Guide me through local partition backup and dual-copy SHA-256 verification, let me choose between the Standard 6.03 and Official-Return 6.01 full SD package (either verifying downloaded release files or rebuilding from official 6.02), explain the difference between the public community certificate and a private signing certificate so I can choose one, then walk me through verifier patching, final `BODYDATA.DAT` signature/hash checks, one-step full SD flashing, and cold-boot testing. Before any device write, list the exact scope and wait for my confirmation.
-
-### Four-Step Deployment Summary
+### Four-Step Local Build & Deployment Summary
 
 1. **Back up before touching the camera**: Strongly recommended to use a Multi cable + RP2040-Zero boot bridge + Fastboot to back up full eMMC, `boot0`, `boot1`, partition table, and physical CP NOR with verified offline copies. Without Multi hardware, after explicit risk acknowledgment, follow the Erlla docs to capture the available partitions under your environment. See [AGENTS_EN.md](AGENTS_EN.md).
-2. **Prepare and verify the full `BODYDATA.DAT`**:
-   - **Verify a Release package (recommended)**: Download `BODYDATA.DAT`, `BODYDATA.DAT.sig`, and `A7M4_updater_public.pem`, and verify all SHA-256 hashes and the OpenSSL detached signature against [CHANGELOG_EN.md](CHANGELOG_EN.md).
-   - **Or rebuild a full package offline**: Reconstruct the three components from official 6.02 using [Offline Component Verification & Rebuild](#offline-component-verification--rebuild-no-camera-needed), then follow the [pinned Erlla repository](https://github.com/Erlla/sony-a7m4-custom-firmware/tree/79c3663b1ac4fda98047c2c4f5769b9d60d25920) to repack and sign a complete `BODYDATA.DAT`.
-3. **Choose signing certificate & patch the verifier**: Custom-signed full SD packages require the camera's updater to trust the matching public key. Your agent will explain **public certificate** vs. **private signing certificate** and guide the verifier patch as a separate confirmed step.
-4. **One-step SD flash & cold-boot test**: Copy the verified full `BODYDATA.DAT` to the root of a spare SD card and run the camera's normal software update menu (updates both CP firmware and `/usr/lib` AP libraries together). After completion, **power off normally, disconnect all external power/USB, remove and reinsert the battery for a cold boot**, and test live view, short clips, stop-record, playback, and desktop decoding.
+2. **Rebuild components offline from official Ver. 6.02**: Extract the three stock Ver. 6.02 inputs and run `python patch/apply.py` (or cross-compile from [src/](src/README_EN.md)) to produce `appFw.so`, `libmpr.so`, and `CPAPP-B.BIN`, verifying every output SHA-256.
+3. **Package full `BODYDATA.DAT` locally & patch the verifier**: Follow the [pinned Erlla repository](https://github.com/Erlla/sony-a7m4-custom-firmware/tree/79c3663b1ac4fda98047c2c4f5769b9d60d25920) to repack the three verified components into a complete non-SSH full SD package (setting the header to `6.03` or `6.01` for easy return to official 6.02), choose public vs. private signing certificate, sign locally, and patch the updater verifier as a separate confirmed step.
+4. **One-step SD flash & cold-boot test**: Copy your locally built and verified `BODYDATA.DAT` to the root of a spare SD card and run the camera's software update menu. After completion, **power off normally, disconnect all external power/USB, remove and reinsert the battery for a cold boot**, and verify shooting, playback, and desktop decoding.
 
 ---
 
 ## Offline Component Verification & Rebuild (No Camera Needed)
 
-Anyone can reproduce the exact three patched components from official **Ver. 6.02** files using only Python 3 (zero third-party dependencies):
+Anyone can reproduce the exact three patched components (including 5.8K oversampled 50p, 4K Full, 3.5K OG, 3.5K HD, bad-pixel mapping, and custom 3D-LUT) from official **Ver. 6.02** files using only Python 3 (zero third-party dependencies):
 
 1. Download ILCE-7M4 **Ver. 6.02** `BODYDATA.DAT` (`757,480,856` bytes) from the [Sony official support page](https://www.sony.com/electronics/support/e-mount-body-ilce-7-series/ilce-7m4/software/00280505).
 2. Follow the offline `decode` and `extract-target` commands in the [Erlla 6.02 extraction guide](https://github.com/Erlla/sony-a7m4-custom-firmware/blob/79c3663b1ac4fda98047c2c4f5769b9d60d25920/methods/03-fl2-fl3/README.md) to extract `appFw.so` and `CPAPP-B.BIN`.
@@ -96,30 +82,23 @@ Run from the repository root (`--out` must be a new directory):
 python patch/apply.py --base "official-6.02" --out "xavc-patched-components"
 ```
 
-The script verifies all inputs, applies the diffs, and checks every output SHA-256 (current **`v6.03-beta2`**):
+The script verifies all inputs, applies the diffs, and checks every output SHA-256 (current `main` **with 5.8K completed**, also reproducible from source in [src/](src/README_EN.md)):
 
-| Diff File | Output Component | Output SHA-256 |
-| --- | --- | --- |
-| [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `e7565081344ea1dfe4928bbda8d13f26114363b99c68e54a54fa3a50ca87dca2` |
-| [patch/libmpr.so.json](patch/libmpr.so.json) | `libmpr.so` | `9d59305aaae7dfb3b741f12abf562890e9081c82f5cbd938318110fdf6fa2dc3` |
-| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `a9431ae69b98137afbb41ef093c16783433edaba8b0b884ca3c1a9c74a75c437` |
-
-### Verifying the Detached Release Signature (OpenSSL)
-
-```sh
-openssl dgst -sha256 -verify A7M4_updater_public.pem -signature BODYDATA.DAT.sig BODYDATA.DAT
-```
-
-> Expect `Verified OK`. Also compare the SHA-256 digests of `A7M4_updater_public.pem` and `BODYDATA.DAT` against [CHANGELOG_EN.md](CHANGELOG_EN.md).
+| Diff File | Output Component | Output SHA-256 | Diff Runs |
+| --- | --- | --- | ---: |
+| [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `400462a62c65bb85d18a02230a801acf4d786748dae6e4e607eeef7a2300b5d8` | `841` |
+| [patch/libmpr.so.json](patch/libmpr.so.json) | `libmpr.so` | `9d59305aaae7dfb3b741f12abf562890e9081c82f5cbd938318110fdf6fa2dc3` | `161` |
+| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `6590543d3d89cab35728827f303e340c64a381521d967e7ac19dedb258bb2e03` | `1177` |
 
 ### Inspecting Patch Locations
 
 Every entry in the three JSON manifests records a contiguous byte replacement (`offset` in hex from file start, replacement `hex`, and `feature` tag). **All entries are classified (`0` unclassified):**
 
-- `recording-profiles`: Extended Format menu, frame-rate/quality rules, AP→CP format tags, and CP pipeline selection.
+- `hs58k`: Independent `0x0882` 5.8K oversampled (`5760×3240` → 4K/HD PAL 50p) catalog attachment, full-screen AF, native 4K Focus Map margins, and long-recording link guard.
+- `recording-profiles`: 5-profile Extended Format menu, frame-rate/quality rules, Photo/Direct-Rec isolation, AP→CP format tags, and CP pipeline selection.
 - `open-gate`: 3.5K OG 3:2 geometry, MP4/XML metadata, native 3:2 playback, 65×31 Focus Map, EVF aspect, and rear LCD touch-tracking frame.
 - `bad-pixels`: SplitEE left/right window defect-table projection and calibration cache invalidation.
-- `lut`: Native custom 3D-LUT menus, HAITA permissions, `/setting/lut` storage, S-Log3 Base ISO 800 alignment, CP VFX MLUT driver, and 124-byte non-uniform grid DMA.
+- `lut`: Native custom 3D-LUT menus, HAITA permissions, `/setting/lut` storage, S-Log3 Base ISO 800 alignment, CP VFX MLUT driver, 124-byte non-uniform grid DMA, and S-Log3 tail-frame drain hold.
 - `shared-runtime`: Resident code/data regions, CP boot loader copy, and shared runtime framework.
 
 Feature guides reference **VA (virtual addresses)**: for `CPAPP-B.BIN`, `file_offset = VA - 0x108000`; for `appFw.so` and `libmpr.so`, map via each ELF's `PT_LOAD` segments.
@@ -128,16 +107,16 @@ Feature guides reference **VA (virtual addresses)**: for `CPAPP-B.BIN`, `file_of
 
 ## Frequently Asked Questions (FAQ)
 
-- **Where is the Extended Format menu, and how do I return to stock formats?**
-  Set the mode dial to **Movie**, then go to `Menu → Shooting → Image Quality → Extended Format`. Selecting any stock **File Format** (such as XAVC S 4K or XAVC HS 4K) exits Extended Format immediately. Switching to Photo or S&Q hides the menu automatically and restores your extended selection when you return to Movie mode.
+- **Why are prebuilt `BODYDATA.DAT` packages no longer hosted here?**
+  To keep the repository strictly transparent and binary-free, only JSON diffs (`patch/`), source code (`src/`), and documentation are published. Use an AI agent with [AGENTS_EN.md](AGENTS_EN.md) to rebuild and package locally from your own official Sony Ver. 6.02 download.
+- **Where is the Extended Format menu, how do I enable 5.8K, and how do I return to stock formats?**
+  Set the mode dial to **Movie**, then go to `Menu → Shooting → Image Quality → Extended Format`. For **5.8Kto4K / 5.8KtoHD**, switch the camera's **NTSC/PAL Selector** to **PAL (50p)** first. Selecting any stock **File Format** exits Extended Format immediately; switching to Photo, Direct Rec, or S&Q automatically isolates Extended Format and Log Shooting and restores them upon returning to Movie mode.
 - **Where do I put `.cube` files on the SD card, and what sizes are supported?**
-  Place standard **17³ or 33³ `.cube`** files in `/PRIVATE/SONY/PRO/LUT/` on your SD card, then import them via `Shooting → Image Quality → Manage User LUT` into `User1–User16`. Imported LUTs persist inside the camera (`/setting/lut`) across card swaps, reboots, and battery changes.
+  Place standard **17³ or 33³ `.cube`** files in `/PRIVATE/SONY/PRO/LUT/` on your SD card, then import them via `Shooting → Image Quality → Manage User LUT` into `User1–User16`. Imported LUTs persist inside `/setting/lut` across card swaps, reboots, and battery changes.
 - **How do I revert to official Sony Ver. 6.02?**
-  Both full SD packages restore the stock Sony update verifier. If you installed the **Official-Return 6.01** package, the camera reports version `6.01`, allowing you to place unmodified Sony Ver. 6.02 `BODYDATA.DAT` on an SD card and update normally via the camera menu (subject to spare-body acceptance). If you installed **Standard 6.03**, the version number is higher than `6.02`, so returning to `6.02` requires re-patching the verifier or restoring via Fastboot backup.
+  When building your full SD package locally, setting the header version to **`6.01`** while retaining the stock verifier allows you to later place unmodified Sony Ver. 6.02 `BODYDATA.DAT` on an SD card and update back via the camera menu (verify on your spare body first). If built as `6.03`, returning to `6.02` requires re-patching the verifier or restoring via Fastboot backup.
 - **Do NLEs open 3.5K Open Gate (`3456×2304`) footage natively?**
   Yes. Main clips are standard 10-bit HEVC MP4 files accompanied by `M01.XML` (`<VideoLayout>` synced to `3456×2304 3:2`). DaVinci Resolve, Premiere Pro, and Final Cut Pro recognize the native 3:2 frame for flexible 16:9 horizontal or 9:16 vertical reframing.
-- **What are the current known limitations?**
-  (1) 4K Full's exact horizontal FOV difference vs. stock FF 4K30, independent 59.94p exposure cadence, and long-recording thermal stability are still being quantified; (2) 3.5K OG proxy aspect ratio and automatic return to rear LCD after stopping a recording still need clip verification; (3) PPLUT `S-Gamut3` user-slot gamut mapping passed offline verification and awaits live color-chart comparison.
 
 ---
 
@@ -145,7 +124,7 @@ Feature guides reference **VA (virtual addresses)**: for `CPAPP-B.BIN`, `file_of
 
 1. **No production use**: This is a non-profit, independent community research project provided **"AS IS"**. Flashing third-party firmware can cause boot loops, permanent bricking, calibration loss, recording dropouts, or corrupted media—even with backups. To the extent permitted by applicable law, you assume all risks of hardware damage, repair costs, data loss, and downtime.
 2. **Verify recovery capability first**: Operate only on your own spare camera or with explicit owner consent. Never share calibration backups between different camera bodies. Full SD flashing updates multiple partitions plus CP NOR/eMMC—**use a fully charged genuine battery and keep power stable**. If progress stalls or errors appear, record the screen state and stop rather than repeatedly forcing flashes or pulling power/cards. [Sony Ver. 6.02 update precautions](https://www.sony.com/electronics/support/e-mount-body-ilce-7-series/ilce-7m4/software/00280505)
-3. **No paid services or endorsements**: A7 IV Video Extensions is an independent research project; Sony, α, and XAVC are used solely to identify compatible devices and formats. Publishing patches and docs does **not** endorse or guarantee any paid flashing, remote recovery, or third-party warranty service. Verify anyone claiming affiliation before paying or handing over hardware.
+3. **No paid services or endorsements**: A7 IV Video Extensions is an independent research project; Sony, α, and XAVC are used solely to identify compatible devices and formats. Publishing patches, source code, and docs does **not** endorse or guarantee any paid flashing, remote recovery, or third-party warranty service. Verify anyone claiming affiliation before paying or handing over hardware.
 
 ---
 
@@ -169,4 +148,4 @@ Thanks to the authors and contributors of the following open projects whose rese
 
 ## License
 
-The rebuild script, JSON patch manifests, and documentation in this repository are licensed under the **[Apache License 2.0](LICENSE)**. This license does not grant permission to use project or contributor names for endorsement, and does not cover original Sony firmware binaries (which remain the property of their respective copyright holders).
+The source code, rebuild script, JSON patch manifests, and documentation in this repository are licensed under the **[Apache License 2.0](LICENSE)**. This license does not grant permission to use project or contributor names for endorsement, and does not cover original Sony firmware binaries (which remain the property of their respective copyright holders).
