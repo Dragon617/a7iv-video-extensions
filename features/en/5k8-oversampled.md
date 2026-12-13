@@ -2,7 +2,34 @@
 
 [简体中文](../5k8-oversampled.md) | English | [Back to README](../../README_EN.md)
 
-The **5.8K Oversampled** modes use an independent `0x0882` (`5760×3240`, 16:9) high-resolution pipeline in **PAL 50p** to oversample into **3840×2160 (UHD HEVC)** and **1920×1080 (XAVC S-I HD All-Intra)**, delivering wider field of view, sharper oversampled detail, and native 4K-aligned AF / Focus Map behavior.
+The **5.8K Oversampled** modes use an independent `0x0882` (`5760×3240`, 16:9) high-resolution pipeline in **PAL 50p** with a **`~1.22×` crop factor** relative to full-frame `7008×3942` (much wider than stock 4K 50p/60p's `1.50×` Super 35 crop), oversampling into **3840×2160 (UHD HEVC, 1.5× linear oversampling)** and **1920×1080 (XAVC S-I HD All-Intra, 3.0× linear oversampling)**.
+
+## Crop Factor & Oversampling Ratio Comparison
+
+| Mode | Active Readout | Crop Factor vs. FF | Retained FOV | Oversampling Ratio |
+| --- | --- | ---: | ---: | --- |
+| Stock FF 4K 25p/30p | `7008×3942` | **`1.00×`** (uncropped) | 100.0% | 1.825× linear (→ 4K) |
+| **5.8Kto4K (PAL 50p)** | **`5760×3240`** | **`1.22×`** (`7008/5760 ≈ 1.217×`) | **82.2%** | **1.50× linear / 2.25× pixel (→ 4K)** |
+| **5.8KtoHD (PAL 50p)** | **`5760×3240`** | **`1.22×`** (`7008/5760 ≈ 1.217×`) | **82.2%** | **3.00× linear / 9.00× pixel (→ HD)** |
+| Stock S35 4K 50p/60p | `4672×2628` | **`1.50×`** (Super 35) | 66.7% | 1.217× linear (→ 4K) |
+
+> Equivalent focal length examples (`~1.22×`): 24 mm ≈ **29 mm** (vs. 36 mm in stock S35); 35 mm ≈ **43 mm** (vs. 52.5 mm); 50 mm ≈ **61 mm** (vs. 75 mm).
+
+## Live Detail & Field-of-View Comparison (3.5K Full vs. 5.8K 1.22×)
+
+Matched **4K 50p HEVC 4:2:2 10-bit** (Rec.709, ~97 Mb/s) comparison (`C0339` 3.5K Full vs. `C0340` 5.8K 1.217× oversampled; frame 300 lossless PNG crops aligned via homography to equal subject size, median edge-gradient increase across 27 frame pairs):
+
+![3.5K Full vs. 5.8K Oversampled 200% lossless detail comparison](../../assets/3k5-vs-5k8-detail-comparison.png)
+
+| Measured Region | Downscale 5.8K Match | Upscale 3.5K Match |
+| --- | ---: | ---: |
+| Fine bottom text | **+21.9%** | **+25.7%** |
+| Notice body copy | **+15.0%** | **+17.4%** |
+| Icons & diagonals | **+12.4%** | **+14.9%** |
+
+![3.5K Full 1.00x vs. 5.8K Oversampled 1.22x field-of-view comparison](../../assets/3k5-vs-5k8-fov-comparison.jpg)
+
+> Notes: Edge strength measures normalized 3×3 Sobel gradient ratio (median of 27 pairs); mean Cb/Cr color difference on body copy at t = 6 s is under 1 10-bit code value.
 
 ## Extended Profiles Overview
 

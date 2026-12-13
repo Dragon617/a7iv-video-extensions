@@ -16,7 +16,7 @@ Video feature extensions for the **Sony α7 IV (ILCE-7M4, based on official firm
 | Feature | Shooting Experience & Output | Shooter Guide & Patch Details |
 | --- | --- | --- |
 | **Extended Format Menu** | Adds a dedicated **Extended Format** submenu (5 profiles) in Movie mode with cold-boot persistence; selecting any stock format exits automatically; isolated in Photo / Direct Rec / S&Q modes | [Selection, Switching & Boot Restore](features/en/extended-format.md) |
-| **XAVC HS 5.8K Oversampled** | **Completed**: Uses an independent `0x0882` (`5760×3240`) pipeline to oversample **3840×2160 HEVC (`5.8Kto4K`)** and **1920×1080 All-Intra (`5.8KtoHD`)** in PAL 50p with full-screen AF, native 4K Focus Map margins, **1:1 SplitEE bad-pixel mapping**, and long-rec link guard | [5.8K Oversampled Guide](features/en/5k8-oversampled.md) |
+| **XAVC HS 5.8K Oversampled** | **Completed**: Uses an independent `0x0882` (`5760×3240`, **`~1.22×` crop** vs. stock `1.5×` S35) pipeline to oversample **3840×2160 HEVC (`5.8Kto4K`)** and **1920×1080 All-Intra (`5.8KtoHD`)** in PAL 50p with full-screen AF, native 4K Focus Map margins, **1:1 SplitEE bad-pixel mapping**, and long-rec link guard | [5.8K Oversampled Guide](features/en/5k8-oversampled.md) |
 | **XAVC HS 4K Full** | Records **3840×2160 (16:9, HEVC)** via `0x5002` in PAL 50p / NTSC 59.94p; supports Breathing Compensation and custom 3D-LUTs | [4K Recording & Validation Scope](features/en/4k-full.md) |
 | **XAVC HS 3.5K OG** | **3456×2304 (3:2, HEVC)** Open Gate recording with 3:2 LCD/EVF live view, native 3:2 in-camera playback, synced XML metadata, 65×31 full-height Focus Map, and rear LCD touch-tracking frame | [Open Gate Shooting, Framing & Playback](features/en/open-gate.md) |
 | **XAVC S 3.5K HD** | Downscales the 3.5K readout path to **1920×1080 (16:9, H.264)** in 50p / 59.94p with three standard recording settings | [HD Direct Delivery](features/en/3k5-hd.md) |
@@ -30,6 +30,12 @@ Video feature extensions for the **Sony α7 IV (ILCE-7M4, based on official firm
 The chart below compares theoretical sensor readout times derived from active row counts and line periods (not independently measured on hardware). At 59.94p, stock S35 4K is ~12.99 ms, while 4K Full, 3.5K OG, and 3.5K HD are each ~11.55 ms. The lower 4K / 5.7K Open Gate figures are referenced from ArcaneLantern's project for comparison.
 
 ![Theoretical sensor readout times for native and extended recording modes on Sony α7 IV](./assets/a7iv-recording-mode-readout-times.jpg)
+
+### Live Image Quality Comparison: 3.5K Full (1.00×) vs. 5.8K Oversampled (1.22×)
+
+Matched 4K 50p HEVC 4:2:2 10-bit lossless crops aligned to identical subject size (200% nearest-neighbor), showing **+15.0% to +25.7%** edge-strength gain on fine text and body copy (full crop/oversampling tables & FOV comparison in [5.8K Oversampled Guide](features/en/5k8-oversampled.md)):
+
+![3.5K Full vs. 5.8K Oversampled 200% lossless detail comparison](./assets/3k5-vs-5k8-detail-comparison.png)
 
 ### Repository Layout
 

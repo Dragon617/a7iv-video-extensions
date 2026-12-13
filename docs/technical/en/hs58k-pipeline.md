@@ -2,7 +2,7 @@
 
 [简体中文](../hs58k-pipeline.md) | English | [Technical Index](README.md)
 
-This guide explains the core architecture behind **XAVC HS 5.8Kto4K** and **XAVC HS 5.8KtoHD** (PAL 50p): a custom **`0x0882` frontend mode** (`5760×3240` 16:9 readout) wired cleanly into the downstream SplitEE imaging pipeline, full-screen phase-detect AF, native 4K Focus Map margins, 1:1 dynamic bad-pixel mapping, and long-recording link protection—with zero regression to stock modes or the `0x5002` extended formats.
+This guide explains the core architecture behind **XAVC HS 5.8Kto4K** and **XAVC HS 5.8KtoHD** (PAL 50p): a custom **`0x0882` frontend mode** (`5760×3240` 16:9 readout, **`7008/5760 ≈ 1.22×`** crop vs. full-frame `7008×3942`, retaining 82.2% FOV; `1.5×` linear oversampling to 4K / `3.0×` to HD) wired cleanly into the downstream SplitEE imaging pipeline, full-screen phase-detect AF, native 4K Focus Map margins, 1:1 dynamic bad-pixel mapping, and long-recording link protection—with zero regression to stock modes or the `0x5002` extended formats.
 
 ---
 
