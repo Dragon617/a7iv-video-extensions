@@ -94,6 +94,16 @@ MENU_OPT_COL19_GROUPS = (
     ('DisplayLUT_opt',     0x3FD1970, range(0, 2)),
 )
 
+# Custom Key/Dial Set table (dword_3F1DBC8): *item_ea is menu_id; 14-byte flags at item_va + 4 + col*14
+# Layout: [0..5]=Still (menu_type 8..13), [6..11]=Movie (14..19), [12..13]=Playback (20..21).
+# Matches reference LUT-enabled models (col 0..6, 9..11, 13, 14, 17, 18).
+CUSTOM_KEY_MOVIE_FLAGS = bytes((0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0))
+CUSTOM_KEY_MOVIE_PB_FLAGS = bytes((0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 1))
+CUSTOM_KEY_COL19_PATCHES = (
+    ('DisplayLUTSwitch_0x59c', 0x3F9E5BC, 0x3F9E6CA, CUSTOM_KEY_MOVIE_PB_FLAGS),
+    ('SelectLUT_0x1f5',        0x3F44E90, 0x3F44F9E, CUSTOM_KEY_MOVIE_FLAGS),
+)
+
 OFF_560C110 = 0x560C110
 FN_UNAVAIL = 0x294FF0C
 HAITA_PRMID_LIMITS = (
@@ -380,7 +390,14 @@ def patch_appfw_custom_lut(raw: bytes, *, lut_storage: str = 'setting') -> tuple
         raise ValueError(f'VA not file-backed: {va:#x}')
 
     image = bytearray(raw)
-    details = {'menu_col19': [], 'menu_opt_col19': [], 'haita_relocs': [], 'storage': {}, 'stubs': {}}
+    details = {
+        'menu_col19': [],
+        'menu_opt_col19': [],
+        'custom_key_col19': [],
+        'haita_relocs': [],
+        'storage': {},
+        'stubs': {},
+    }
 
     stub_va_by_limit = {}
     for limit in (2, 3, 19):
@@ -423,6 +440,16 @@ def patch_appfw_custom_lut(raw: bytes, *, lut_storage: str = 'setting') -> tuple
             details['menu_opt_col19'].append({
                 'group': group_name, 'index': idx, 'row_va': hex(row_va), 'va': hex(col19_va), 'file_off': hex(off),
             })
+
+    for name, item_va, col19_va, flags in CUSTOM_KEY_COL19_PATCHES:
+        assert col19_va == item_va + 4 + 19 * 14 and len(flags) == 14
+        off = va2off(col19_va)
+        assert image[off:off + 14] == b'\x00' * 14, (name, hex(col19_va))
+        image[off:off + 14] = flags
+        details['custom_key_col19'].append({
+            'name': name, 'item_va': hex(item_va), 'va': hex(col19_va),
+            'file_off': hex(off), 'flags': list(flags),
+        })
 
     target_by_va = {OFF_560C110 + pid * 24: (pid, name, limit) for pid, name, limit in HAITA_PRMID_LIMITS}
     rela = elf.get_section_by_name('.rela.dyn')

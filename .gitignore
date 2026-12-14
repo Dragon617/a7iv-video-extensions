@@ -1,8 +1,11 @@
-# Local firmware inputs and rebuilt components
+# Local firmware inputs, rebuilt components, and SSH maintenance backups
 /official-*/
 /xavc-*-components/
+/xavc-optional-ssh*/
+/state/
 *.so
 *.so.[0-9]*
+!*.json
 *.[bB][iI][nN]
 *.[dD][aA][tT]
 *.[iI][mM][gG]

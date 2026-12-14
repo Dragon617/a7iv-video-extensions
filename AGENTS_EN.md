@@ -2,7 +2,7 @@
 
 [简体中文](AGENTS.md) | English
 
-This repository publishes open-source code and classified patches for **Sony ILCE-7M4 (based on official firmware Ver. 6.02)**. **No prebuilt `BODYDATA.DAT` firmware packages are hosted here.** Users extract their own official Sony Ver. 6.02 binaries, rebuild the three patched components locally via `patch/apply.py` (or cross-compile from `src/`), and package a complete stock-6.02-based full SD update locally (one-step install of CP + both AP libraries, without SSH).
+This repository publishes open-source code and classified patches for **Sony ILCE-7M4 (based on official firmware Ver. 6.02)**. **No prebuilt `BODYDATA.DAT` firmware packages are hosted here.** Users extract their own official Sony Ver. 6.02 binaries, rebuild the three patched components locally via `patch/apply.py` (or cross-compile from `src/`), and package a complete stock-6.02-based full SD update locally (one-step install of CP + both AP libraries; SSH is disabled by default, with an opt-in SSH option).
 
 When asked to assist with deployment (partition backup, offline component rebuild, local full SD packaging, verifier patching, and flashing), the Agent MUST proceed strictly in the order below and log exact commands and SHA-256 digests at every step.
 
@@ -34,14 +34,24 @@ When asked to assist with deployment (partition backup, offline component rebuil
 1. **Choose Package Header Variant**: Explain the two local build options:
    - **Standard (`6.03`)**: Camera displays version `6.03` after update.
    - **Official-Return (fixed `6.01`)**: Contains byte-identical feature components, but displays `6.01` with the stock Sony verifier restored so the user can later install unmodified Sony Ver. `6.02` via the normal SD update menu.
-2. **Verify Official Ver. 6.02 Inputs**: Verify all three stock Ver. 6.02 extracted files against `source_sha256` in `README_EN.md` and `patch/*.json`. Stop on any mismatch.
-3. **Rebuild the Three Core Components Offline**: Run from the repository root (`--out` must be a new directory) and confirm every output SHA-256 matches `target_sha256` in `README_EN.md` and `patch/*.json`:
+2. **Proactively Ask Whether to Opt In to SSH Access (Off by Default)**:
+   - Before packaging, the Agent **MUST explicitly ask the user** whether to include optional SSH access in their local full SD package:
+     - **What Opt-In SSH Enables**: Once the camera boots on your local network / USB-Ethernet, you can run [tools/ssh_maintain_version_sig.py](tools/ssh_maintain_version_sig.py) to **modify the updater signing public key (`/dev/nflasha1`) and camera report version (`/setting/updater/dat4`) in one command** (unlocking the verifier, switching RSA-2048 signing keys, adjusting the version, or restoring a verified official `initrd.img`)—allowing future updates or reverting to official Sony Ver. `6.02` without re-wiring hardware or entering Fastboot.
+     - **Security Notice**: Enabling SSH exposes root maintenance access on the camera. Recommend it **only on a spare test body**, require the user to set a strong unique password or SSH public-key auth, never enable it on untrusted networks, and **do not combine it with the Official-Return (`6.01`) variant**.
+   - Only if the user explicitly opts in, generate and inject SSH using this repository's built-in [tools/build_optional_ssh.py](tools/build_optional_ssh.py) and [patch/optional-ssh/](patch/optional-ssh/) (**never search for or improvise unverified third-party SSH recipes**); otherwise keep the build strictly SSH-free.
+3. **Verify Official Ver. 6.02 Inputs**: Verify all three stock Ver. 6.02 extracted files against `source_sha256` in `README_EN.md` and `patch/*.json`. Stop on any mismatch.
+4. **Rebuild the Three Core Components Offline**: Run from the repository root (`--out` must be a new directory) and confirm every output SHA-256 matches `target_sha256` in `README_EN.md` and `patch/*.json`:
    ```sh
    python patch/apply.py --base "official-6.02" --out "xavc-patched-components"
    ```
    (Advanced users may also cross-compile `CPAPP-B.BIN`, `appFw.so`, and `libmpr.so` from [src/README_EN.md](src/README_EN.md).)
-4. **Package Full `BODYDATA.DAT` Locally (Including Mandatory `nflasha15` LUT Symlink & Verification)**: Following the pinned Erlla full-firmware build docs, start from the decoded official Ver. 6.02 plaintext image:
-   - Replace `dev/nflasha8/CPAPP-B.BIN`, `dev/nflasha15/lib/appFw.so`, and `dev/nflasha15/lib/libmpr.so` (regular files, no SSH);
+5. **Package Full `BODYDATA.DAT` Locally (Including Mandatory `nflasha15` LUT Symlink & Verification)**: Following the pinned Erlla full-firmware build docs, start from the decoded official Ver. 6.02 plaintext image:
+   - Replace `dev/nflasha8/CPAPP-B.BIN`, `dev/nflasha15/lib/appFw.so`, and `dev/nflasha15/lib/libmpr.so` (regular files);
+   - **Optional SSH Injection & Verification (ONLY if the user explicitly opted in)**: Use the built-in script and `patch/optional-ssh/{bootin.elf.json,libnss_ssh.so.2.json}` (user enters password interactively; zero hardcoded credentials) to patch, inject, and verify with `e2fsck -fn` plus 5-file SHA-256 readback:
+     ```sh
+     python tools/build_optional_ssh.py prepare --base "official-6.02" --out "xavc-optional-ssh"
+     python tools/build_optional_ssh.py inject --nflasha15 "<path/to/nflasha15>" --ssh-dir "xavc-optional-ssh"
+     ```
    - **Mandatory `dev/nflasha15` LUT Symlink Injection & Verification**: This `appFw.so` uses the `cert-link` storage design (preserving stock `/usr/data/lut` strings so the shared `AAA` UX layer ID remains intact). You MUST create the symlink **`data/lut -> /cert/lut`** inside `dev/nflasha15` (ext2)—for example under Linux/WSL via `debugfs -w -R "symlink data/lut /cert/lut" <nflasha15>` (removing any stale node first)—then run `e2fsck -fn <nflasha15>` and `debugfs -R "stat data/lut" <nflasha15>` to confirm a clean filesystem, inode type `symlink`, and exact target `/cert/lut`. **NEVER modify, bundle, or overwrite `dev/nflasha12` (the per-body `/cert` calibration partition)**; `appFw.so` creates `/cert/lut` and `/cert/lut/AAA` automatically on the camera's existing `/cert` partition at boot;
    - Update `dev/nflasha5` warm-boot marker (`WBI2 → WBI3`) and `part_image.sum`, write the chosen header version (`6.03` or `6.01`), recompute header CRC, encrypt/sign into a complete `757,480,856`-byte `BODYDATA.DAT`, and verify offline decoding, partition CRCs, and the `dev/nflasha15` `data/lut -> /cert/lut` symlink inside the final package. **Never rename a BIN/SO to DAT, and do not use separate CP-only flashing.**
 
@@ -58,3 +68,26 @@ When asked to assist with deployment (partition backup, offline component rebuil
    - If any error, stall, or abnormal reboot occurs, record screen state and pause immediately.
    - After completion, instruct the user to **power off normally → disconnect all external power/USB → remove and reinsert the battery for a cold boot**. Verify the displayed version, then test on a spare card: Extended Format menu (5.8K>4K / 5.8K>HD in PAL 50p, 4K Full, 3.5K OG, 3.5K HD), short record/stop, 3.5K OG in-camera playback, custom LUT toggle, and desktop decoding.
    - Remind the user that the full package restores the stock Sony verifier; if built as `6.01`, returning to stock later only requires running unmodified official Sony Ver. 6.02 `BODYDATA.DAT` via the camera menu.
+
+---
+
+## 5. Optional: One-Command Signing Key & Version Maintenance Over SSH
+
+If the user opted into **SSH access** during local packaging, they can use [tools/ssh_maintain_version_sig.py](tools/ssh_maintain_version_sig.py) over SSH to **modify the updater signing public key (`/dev/nflasha1`) and camera report version (`/setting/updater/dat4`) in one command** without hardware rewiring (requires the pinned upstream Erlla repository via `A7M4_ERLLA_REPO`):
+
+```sh
+# 1. Read-only inspection of current report version, verifier state, and public key fingerprint
+python tools/ssh_maintain_version_sig.py --host <CAMERA_IP> --user <SSH_USER> inspect
+
+# 2. Dry-run (no writes): set report version to 6.01 and switch/unlock updater to your RSA-2048 key
+python tools/ssh_maintain_version_sig.py --host <CAMERA_IP> --user <SSH_USER> apply --version 6.01 --public-key <YOUR_PUBLIC_PEM> --dry-run
+
+# 3. Apply in one SSH session (auto-backups under state/ssh-maintain/, SquashFS round-trip + full SFTP readback verification)
+python tools/ssh_maintain_version_sig.py --host <CAMERA_IP> --user <SSH_USER> apply --version 6.01 --public-key <YOUR_PUBLIC_PEM>
+
+# 4. Update version only, or restore a verified official initrd.img
+python tools/ssh_maintain_version_sig.py --host <CAMERA_IP> --user <SSH_USER> set-version --version 6.01
+python tools/ssh_maintain_version_sig.py --host <CAMERA_IP> --user <SSH_USER> set-sig --restore-initrd <OFFICIAL_INITRD_IMG>
+```
+
+> **Safety Rule**: Always run `inspect` and `--dry-run` first and confirm with the user before any write. After verified readback completes, instruct the user to **power off normally → disconnect external power → remove and reinsert the battery for a cold boot**.

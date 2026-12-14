@@ -24,12 +24,14 @@ Unlocks the α7 IV silicon's built-in **17×17×17 RGB hardware 3D-LUT engine (V
 - **Automatic S-Log3 Base ISO 800 alignment**: Enabling Log Shooting automatically disables DRO and Creative Look, applies S-Log3 ISP parameters, and aligns Base ISO to 800 to match stock PP8 metering.
 - **Accurate direct-output contrast**: Loads the 124-byte non-uniform hardware sampling grid via DMA so baked user LUTs match offline transforms (verified identity LUT luminance slope is **`0.996`**, and ASTIA direct output matches offline LUT application within **`0.43%` MAE**).
 - **Cold-boot auto-restore**: After power cycling, sleep-wake, or returning from playback, both PPLUT direct output and Log Display LUT automatically reload your active LUT without manual re-selection.
+- **Custom Key / Dial shortcuts**: Unlocks **Display LUT Switch** (Movie + Playback) and **Select LUT** (Movie) in Custom Key/Dial Set so you can bind LUT toggling and selection directly to physical buttons while keeping Still mode strictly native.
 
 ## Patch Locations & Implementation Details
 
 | Component & VA | Role & Technical Details |
 | --- | --- |
 | `appFw.so` · `0x5928AB0`, `0x5907342`, `0x5904962`, `0x5910A3A`, `0x560C110` | Unlocks 9 LUT menu descriptors, 33 option rows for model column `menu_col=19`, and 11 HAITA availability entries (including `PPLUT1–4` bounds clamps). |
+| `appFw.so` · `0x3F9E6CA`, `0x3F44F9E` | Unlocks `col19` flags in the Custom Key/Dial Set table (`dword_3F1DBC8`) for **Display LUT Switch** (`0x59C`, Movie + Playback) and **Select LUT** (`0x1F5`, Movie), keeping Still mode flags strictly disabled. |
 | `appFw.so` · `0x313A8E8`, `0x313A938` (stock `0x4B95C59..0x4B95C78` untouched) | Preserves stock `/usr/data/lut/AAA\0` and `/usr/data/lut\0` byte-for-byte so the shared `0x4B95C67` (`AAA\0`) UX layer ID stays intact; the boot mount hook auto-creates `/cert/lut` and `/cert/lut/AAA` on the camera's existing `/cert` partition, paired with the `data/lut -> /cert/lut` symlink inside `dev/nflasha15` (ext2) for persistent imports and native MP4 `ELUT`/`SONYBCUB` embedding. |
 | `appFw.so` · `0x35E7A60`, `0x35E7A68`, `0x35E7A70`, `0x35E7A78` | Replaces four stubbed LUT IPC calls (`SetDisplayLut`, `SetLutParam`, `ApplyLut`, `SetUserLut`) with `'LUT1'` UIPC messages carrying slot state, display toggle, and DMM `0x62A` physical buffer addresses to CP. |
 | `appFw.so` · `0x35F4A74`, `0x35F66FC`, `0x35EEE70`, `0x359EFB4` | Synchronizes S-Log3 ISP (DRO/CL off + PP8/9), Base ISO 800 (`0x4029`), and bulk `0x4063` boot/wake/playback replay; keeps the PPLUT ISP source in S-Log3/SG3.Cine so `S-Gamut3` user slots perform a single gamut conversion via CP Look 5 `SG3CTOSG3`, and reloads the full `48,000 + 124 B` table after bulk reply for automatic cold-boot restore. |

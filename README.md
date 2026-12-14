@@ -48,7 +48,8 @@ a7iv-video-extensions/
 ├── features/                      # 面向摄影师的功能上手指南（含 en/ 英文版）
 ├── docs/technical/                # 面向开发者的核心代码实现原理与过程架构图（含 en/ 英文版）
 ├── src/                           # 稳定主分支核心源码（AP/CP 含 5.8K、构建脚本、离线回归测试）
-└── patch/                         # 零依赖重建脚本 apply.py 与全分类 JSON 差分
+├── tools/                         # 可选开放 SSH 本地注入脚本（build_optional_ssh.py / ssh_boot_hook.S）与 SSH 一键改签名/版本号脚本（ssh_maintain_version_sig.py）
+└── patch/                         # 零依赖重建脚本 apply.py、主线全分类 JSON 差分及 optional-ssh/ 可选 SSH 补丁 JSON
 ```
 
 ---
@@ -57,13 +58,13 @@ a7iv-video-extensions/
 
 本仓库不提供任何预打包的 `BODYDATA.DAT`。推荐使用 **Codex、WorkBuddy 或 Antigravity** 打开本仓库，直接将以下提示发给智能体，由智能体严格按 [AGENTS.md](AGENTS.md) 逐步核验并协助您基于官方 6.02 自行构建并部署。**所有机身实操与设备写入均由使用者本人确认并手动执行。**
 
-> 请先完整阅读 `README.md`、`AGENTS.md`、`CHANGELOG.md` 以及 Erlla 固定版本的备份、全量固件构建与校验器 patch 文档。先向我说明风险、确认这是备用测试机，并询问我是否具备 Multi 刷机硬件（若无硬件，请明确说明风险并征得我同意后再继续）。然后协助我完成本机分区备份与双份哈希核验；再协助我从官方 6.02 提取原件、运行 `python patch/apply.py` 重建三份核心组件并逐项核对 SHA-256，由我选择构建「常规 6.03」或「回官方 6.01」全量 SD 包，说明公版证书与私有签名证书的区别并由我选定，最后指导完成本地封包、校验器 patch、验签核对与一步 SD 刷入和冷启动测试。任何写入操作前都必须先列出改动范围等我确认。
+> 请先完整阅读 `README.md`、`AGENTS.md`、`CHANGELOG.md` 以及 Erlla 固定版本的备份、全量固件构建与校验器 patch 文档。先向我说明风险、确认这是备用测试机，并询问我是否具备 Multi 刷机硬件（若无硬件，请明确说明风险并征得我同意后再继续）。然后协助我完成本机分区备份与双份哈希核验；再协助我从官方 6.02 提取原件、运行 `python patch/apply.py` 重建三份核心组件并逐项核对 SHA-256，由我选择构建「常规 6.03」或「回官方 6.01」全量 SD 包，并主动询问我是否选择通过本仓库内置的 `tools/build_optional_ssh.py` 加入开放 SSH 功能（说明开启后可用 `tools/ssh_maintain_version_sig.py` 一键修改签名与版本号）；说明公版证书与私有签名证书的区别并由我选定，最后指导完成本地封包（含 `dev/nflasha15` 的 `data/lut -> /cert/lut` 软链创建与校验）、校验器 patch、验签核对与一步 SD 刷入和冷启动测试。任何写入操作前都必须先列出改动范围等我确认。
 
 ### 智能体辅助构建四步总览
 
 1. **先备份再动机身**：优先使用 Multi 接口刷机线 + RP2040-Zero 启动桥 + Fastboot 备份完整 eMMC、`boot0`、`boot1`、分区表及物理 CP NOR，并做离线副本哈希对照；无 Multi 硬件时，经风险告知与明确同意后按 Erlla 文档完成当前条件下可获取的分区备份。[Agent 操作规程](AGENTS.md)
 2. **基于官方 6.02 本地离线重建组件**：按下方步骤从用户自备的 Sony 官方 6.02 提取三个原件并运行 `python patch/apply.py` 生成目标 `appFw.so`、`libmpr.so` 与 `CPAPP-B.BIN`（或由 `src/` 自行交叉编译），逐字节核对输出 SHA-256。
-3. **本地封装全量 `BODYDATA.DAT` 并完成校验器 patch**：参照 [Erlla 固定版本](https://github.com/Erlla/sony-a7m4-custom-firmware/tree/79c3663b1ac4fda98047c2c4f5769b9d60d25920) 文档，将重建后的三组件封装回完整 SD 包（可按需设置包头版本为常规 `6.03` 或便于退回官方 6.02 的 `6.01`，均不集成 SSH），由智能体说明公版证书与私有签名证书差异并由用户选定后签名与 patch 校验器。
+3. **本地封装全量 `BODYDATA.DAT`（含 `nflasha15` LUT 软链与可选开放 SSH）并完成校验器 patch**：参照 [Erlla 固定版本](https://github.com/Erlla/sony-a7m4-custom-firmware/tree/79c3663b1ac4fda98047c2c4f5769b9d60d25920) 文档封装完整 SD 包（常规 `6.03` 或便于退回官方 6.02 的 `6.01`），强制在 `dev/nflasha15` 创建并校验 `data/lut -> /cert/lut` 软链（严禁改动 `dev/nflasha12`）；默认不含 SSH，若用户在智能体提醒后选择加入开放 SSH，则直接使用本仓库内置的 [tools/build_optional_ssh.py](tools/build_optional_ssh.py) 注入并校验；最后由用户选定公版/私有签名证书完成签名与校验器 patch。
 4. **一步刷入并冷启动验收**：将校验无误的本地 `BODYDATA.DAT` 拷入备用 SD 卡根目录，通过相机菜单「设置 → 设置选项 → 版本 → 软件更新」一步刷入。更新结束后**正常关机、断开所有外接供电、拆装电池冷重启**，再用备用卡验证各项功能。
 
 ---
@@ -92,7 +93,7 @@ python patch/apply.py --base "official-6.02" --out "xavc-patched-components"
 
 | 差分清单 | 输出组件 | 输出 SHA-256 | 差分项数 |
 | --- | --- | --- | ---: |
-| [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `933388ce678633b273a901588a12afa700a5fc3452ca6348716e59fbc2ebfaeb` | `866` |
+| [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `09a408a997a4efec9bc4c86010a5e3bed580f217de4cad785d43d19852333342` | `870` |
 | [patch/libmpr.so.json](patch/libmpr.so.json) | `libmpr.so` | `9d59305aaae7dfb3b741f12abf562890e9081c82f5cbd938318110fdf6fa2dc3` | `161` |
 | [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `48387d8668b4ba840e2190721df3382150f0fb04c8e2c5e2f3fabc70952e29f2` | `1255` |
 
@@ -104,10 +105,40 @@ python patch/apply.py --base "official-6.02" --out "xavc-patched-components"
 - `recording-profiles`：五档扩展格式菜单、帧率/画质配置、照片/直接录像隔离、AP→CP 标记传递与 CP 管线选档。
 - `open-gate`：3.5K OG 3:2 几何、MP4/XML 封装、机内回放、全高焦点图、目镜比例与后屏触摸跟踪框。
 - `bad-pixels`：`0x5002`（2×2 保相位）与 `0x0882` 5.8K（1:1 裁剪）SplitEE 左右窗口静态坏点映射与校准缓存失效。
-- `lut`：原生自定义 3D-LUT 菜单、HAITA、保留原厂 `/usr/data/lut` 与共享 `AAA` 图层 ID（经 `nflasha15` 软链至 `/cert/lut`）、S-Log3 Base ISO 800 同步、CP 硬件驱动、124 B 采样网格配置与尾帧排空保护。
+- `lut`：原生自定义 3D-LUT 菜单、HAITA、自定键「显示LUT开关 / 选择LUT」解锁、保留原厂 `/usr/data/lut` 与共享 `AAA` 图层 ID（经 `nflasha15` 软链至 `/cert/lut`）、S-Log3 Base ISO 800 同步、CP 硬件驱动、124 B 采样网格配置与尾帧排空保护。
 - `shared-runtime`：扩展代码/数据段、CP 启动搬运装载与公用运行态框架。
 
 各功能页中的补丁表均以 **VA（虚拟地址）** 标出关键位置：`CPAPP-B.BIN` 按 `文件偏移 = VA - 0x108000` 换算，`appFw.so` / `libmpr.so` 按各自 ELF `PT_LOAD` 段换算。
+
+---
+
+## 可选：加入开放 SSH 补丁与一键修改签名/版本号
+
+默认构建为**无 SSH 纯净版**；若目标机身是备用测试机，用户可在本地封装时按需选择加入本仓库内置的开放 SSH 补丁（复用官方 6.02 内置 `/usr/sbin/sshd`，通过 [patch/optional-ssh/](patch/optional-ssh/) 与 [tools/ssh_boot_hook.S](tools/ssh_boot_hook.S) 补丁 `bin/bootin.elf` 与 `lib/libnss_ssh.so.2`，零硬编码密码/密钥）：
+
+| 可选 SSH 差分清单 | 原厂 6.02 输入路径 | 目标输出 SHA-256 | 差分项数 |
+| --- | --- | --- | ---: |
+| [patch/optional-ssh/bootin.elf.json](patch/optional-ssh/bootin.elf.json) | `nflasha15/bin/bootin.elf` | `68a6a1c4555a50b3878ca5be85c7ddc02569fa3556ae271d15771ad177ddba0e` | `43` |
+| [patch/optional-ssh/libnss_ssh.so.2.json](patch/optional-ssh/libnss_ssh.so.2.json) | `nflasha15/lib/libnss_ssh.so.2` | `0a6c8be0e1e01298a2ce174e828e70022a5d437b2c0276ed15301c3ce64d68c2` | `11` |
+
+```sh
+# 1. 本地生成补丁组件、自定密码 SHA-256 哈希与独立 ECDSA 主机密钥（交互输入密码，不落盘明文）
+python tools/build_optional_ssh.py prepare --base "official-6.02" --out "xavc-optional-ssh"
+
+# 2. 注入本地 dev/nflasha15 镜像，并自动跑 e2fsck -fn 与 5 文件全量 SHA-256 回读校验
+python tools/build_optional_ssh.py inject --nflasha15 "<path/to/nflasha15>" --ssh-dir "xavc-optional-ssh"
+```
+
+**开启开放 SSH 后的一键维护能力**：刷入并冷启动连网后，无需再拆机接线，可直接运行 [tools/ssh_maintain_version_sig.py](tools/ssh_maintain_version_sig.py) **一键修改固件签名校验器公钥（`/dev/nflasha1`）与机身显示版本号（`/setting/updater/dat4`）**（完整命令与安全检查见 [AGENTS.md 第五节](AGENTS.md#五可选开放-ssh-后一键修改固件签名与版本号)）：
+
+```sh
+# 只读检查当前版本号与校验器状态
+python tools/ssh_maintain_version_sig.py --host <CAMERA_IP> --user service inspect
+
+# 预演并一键修改版本号与签名公钥（自动备份 + SquashFS 往返校验 + SFTP 回读校验）
+python tools/ssh_maintain_version_sig.py --host <CAMERA_IP> --user service apply --version 6.01 --public-key <YOUR_PUBLIC_PEM> --dry-run
+python tools/ssh_maintain_version_sig.py --host <CAMERA_IP> --user service apply --version 6.01 --public-key <YOUR_PUBLIC_PEM>
+```
 
 ---
 
@@ -119,8 +150,9 @@ python patch/apply.py --base "official-6.02" --out "xavc-patched-components"
   将模式拨盘拨到「电影（Movie）」，在拍摄菜单的「图像质量 → 文件格式」同级即可看到「扩展格式」，也可以直接在「主（Main1）」界面点击文件格式瓷贴快速切换。其中 **`5.8K>4K 1.2x` / `5.8K>HD 1.2x`** 需先将机身切换为 **PAL 制式（50p）**。任选原厂「文件格式」（如 XAVC S 4K / XAVC HS 4K）即可退出扩展格式；切到照片、直接录像或 S&Q 模式时扩展格式与 Log 拍摄会自动隔离关闭，切回电影模式自动恢复。
 - **自定义 `.cube` 文件要放在 SD 卡哪里？支持什么尺寸？**
   放在 SD 卡的 `/PRIVATE/SONY/PRO/LUT/` 目录，通过机身菜单「管理用户 LUT」导入至 `User1–User16`（导入后经 `/usr/data/lut -> /cert/lut` 持久化保存于机身 `/cert/lut`，换卡或关机重启不会丢失；本地封包时须按 [AGENTS.md](AGENTS.md) 在 `dev/nflasha15` 中创建并校验该符号链接）。支持标准 17³ / 33³ `.cube` 文件，机身会自动转为内部 17³ 硬件表。
-- **自己构建的全量包如何便于退回 Sony 官方 6.02？**
-  在自行打包全量 `BODYDATA.DAT` 时，可将包头版本设为 **`6.01`** 并保留原厂更新校验器（即回官方变体）；因机身显示版本低于官方 6.02，后续如需退回原厂，可直接通过相机菜单安装未修改的 Sony 官方 6.02（请先在备用机验证）。若打包为 `6.03`，因版本号高于 6.02，需经更新器 patch 或 Fastboot 备份还原。
+- **自己构建的全量包如何便于后续升级或退回 Sony 官方 6.02？（含可选 SSH 一键维护）**
+  - **方式一（无 SSH 纯净版）**：在自行打包全量 `BODYDATA.DAT` 时，将包头版本设为 **`6.01`** 并保留原厂更新校验器（回官方变体）；因机身显示版本低于官方 6.02，后续可直接通过相机菜单安装未修改的 Sony 官方 6.02。
+  - **方式二（可选加入开放 SSH，推荐备用测试机）**：按 [AGENTS.md](AGENTS.md) 本地构建时，智能体会主动询问是否选择加入开放 SSH 功能。开启后，无需再次拆机接线，即可直接运行本仓库内置的 [tools/ssh_maintain_version_sig.py](tools/ssh_maintain_version_sig.py) **一键修改固件签名校验器公钥（`/dev/nflasha1`）与机身显示版本号（`/setting/updater/dat4`）**（支持 `inspect`、`set-version`、`set-sig`、`apply` 与 `--dry-run` 预演，写前自动本地备份，写后全量 SFTP 回读校验）。
 - **3.5K Open Gate 的 3456×2304 素材剪辑软件能直接打开吗？**
   主文件为标准 10-bit HEVC（H.265）MP4，附带原厂 `M01.XML`（`<VideoLayout>` 已同步为 `3456×2304 3:2`），DaVinci Resolve、Premiere Pro、Final Cut Pro 等均按 3:2 画幅直接识别，可在时间线中自由裁切为 16:9 横屏或 9:16 竖屏。
 

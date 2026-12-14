@@ -1,0 +1,224 @@
+{
+  "file": "bootin.elf",
+  "source_path": "nflasha15/bin/bootin.elf",
+  "source_sha256": "82894d65312d1d854706589d369cbfc29d662895594d8c5b1755ad8cc9208390",
+  "target_sha256": "68a6a1c4555a50b3878ca5be85c7ddc02569fa3556ae271d15771ad177ddba0e",
+  "size": 23960,
+  "patches": [
+    {
+      "offset": "0xd0",
+      "hex": "584d",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0xd8",
+      "hex": "584d",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x17e0",
+      "hex": "d80a0014",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x4340",
+      "hex": "e007b0a9e20f01a9e41702a9e61f03a9e82704a9ea2f05a9ec3706a9ee3f07a9f04708a9f24f09a9f4570aa9f65f0ba9f8670ca9fa6f0da9fc770ea901423bd5fe070fa9200280d201",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x438a",
+      "hex": "80d202",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x438e",
+      "hex": "80d203",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x4392",
+      "hex": "80d204",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x4396",
+      "hex": "80d2881b80d201",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x439f",
+      "hex": "d41f",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x43a3",
+      "hex": "f16b01",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x43a7",
+      "hex": "54a003",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x43ab",
+      "hex": "54f303",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x43af",
+      "hex": "aae00313aa01",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x43b6",
+      "hex": "80d202",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x43ba",
+      "hex": "80d203",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x43be",
+      "hex": "80d2882080d201",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x43c7",
+      "hex": "d41f10",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x43cb",
+      "hex": "b120ffff54fe074fa901421bd5e20f41a9e41742a9e61f43a9e82744a9ea2f45a9ec3746a9ee3f47a9f04748a9f24f49a9f4574aa9f65f4ba9f8674ca9fa6f4da9fc774ea9e007d0a8fd7bbca9f3f4ff17a81380d201",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x4423",
+      "hex": "d4200280d201",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x442a",
+      "hex": "80d202",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x442e",
+      "hex": "80d203",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x4432",
+      "hex": "80d204",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x4436",
+      "hex": "80d2881b80d201",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x443f",
+      "hex": "d4",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x4441",
+      "hex": "02",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x4443",
+      "hex": "b5ff4301d14002",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x444b",
+      "hex": "108302",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x444f",
+      "hex": "70e00f",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x4453",
+      "hex": "a96302",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x4457",
+      "hex": "50e402",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x445b",
+      "hex": "70e31301a9c302",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x4463",
+      "hex": "50e37f02a90303",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x446b",
+      "hex": "10e37f03a9e103",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x4473",
+      "hex": "91e2c3",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x4477",
+      "hex": "91a81b80d201",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x447f",
+      "hex": "d4",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x4482",
+      "hex": "80d2a80b80d201",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x448b",
+      "hex": "d4fdffff172f7573722f7362696e2f73736864",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x449f",
+      "hex": "2d66",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x44a2",
+      "hex": "2f7573722f7373682f737368645f636f6e666967",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x44b7",
+      "hex": "2d45",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x44ba",
+      "hex": "2f746d702f737368642e6c6f67",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x44c8",
+      "hex": "4c445f4c4942524152595f504154483d2f7573722f6c69623a2f6c6962",
+      "feature": "optional-ssh"
+    }
+  ]
+}

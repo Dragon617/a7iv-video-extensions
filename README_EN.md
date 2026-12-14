@@ -48,7 +48,8 @@ a7iv-video-extensions/
 ├── features/                      # Shooter-facing feature guides (with en/ translations)
 ├── docs/technical/                # Developer code-level docs & architecture diagrams (with en/)
 ├── src/                           # Stable main-branch source code (AP/CP incl. 5.8K, builders, tests)
-└── patch/                         # Zero-dependency apply.py & classified JSON diffs
+├── tools/                         # Opt-in SSH builder (build_optional_ssh.py / ssh_boot_hook.S) & one-command SSH signing/version tool (ssh_maintain_version_sig.py)
+└── patch/                         # Zero-dependency apply.py, classified main JSON diffs & optional-ssh/ JSON diffs
 ```
 
 ---
@@ -57,13 +58,13 @@ a7iv-video-extensions/
 
 This repository does not host prebuilt `BODYDATA.DAT` packages. Open this repository in **Codex, WorkBuddy, or Antigravity** and send the prompt below to your AI agent. The agent will follow [AGENTS_EN.md](AGENTS_EN.md) step by step to help you back up, rebuild from official Ver. 6.02, package locally, and flash safely. **All physical camera operations and write confirmations must be performed manually by you.**
 
-> Please read `README_EN.md`, `AGENTS_EN.md`, `CHANGELOG_EN.md`, and the pinned Erlla repository docs for backup, full firmware packaging, and verifier patching. First explain the risks, confirm this is a spare test camera, and ask whether I have Multi flashing hardware (if not, explain the permanent-brick risks clearly and wait for my explicit consent before continuing). Guide me through local partition backup and dual-copy SHA-256 verification, then help me extract the three stock Ver. 6.02 binaries, run `python patch/apply.py` to rebuild and verify all output SHA-256 digests, choose between building a Standard `6.03` or Official-Return `6.01` full SD package locally, explain the difference between the public community certificate and a private signing certificate so I can choose one, and walk me through local packaging, verifier patching, final `BODYDATA.DAT` verification, one-step full SD flashing, and cold-boot testing. Before any device write, list the exact scope and wait for my confirmation.
+> Please read `README_EN.md`, `AGENTS_EN.md`, `CHANGELOG_EN.md`, and the pinned Erlla repository docs for backup, full firmware packaging, and verifier patching. First explain the risks, confirm this is a spare test camera, and ask whether I have Multi flashing hardware (if not, explain the permanent-brick risks clearly and wait for my explicit consent before continuing). Guide me through local partition backup and dual-copy SHA-256 verification, then help me extract the three stock Ver. 6.02 binaries, run `python patch/apply.py` to rebuild and verify all output SHA-256 digests, choose between building a Standard `6.03` or Official-Return `6.01` full SD package locally, proactively ask whether I want to opt into SSH access via the repository's built-in `tools/build_optional_ssh.py` (explaining one-command signing/version maintenance via `tools/ssh_maintain_version_sig.py`), explain public vs. private signing certificates so I can choose one, and walk me through local packaging (including creating and verifying the `data/lut -> /cert/lut` symlink in `dev/nflasha15`), verifier patching, final `BODYDATA.DAT` verification, one-step full SD flashing, and cold-boot testing. Before any device write, list the exact scope and wait for my confirmation.
 
 ### Four-Step Local Build & Deployment Summary
 
 1. **Back up before touching the camera**: Strongly recommended to use a Multi cable + RP2040-Zero boot bridge + Fastboot to back up full eMMC, `boot0`, `boot1`, partition table, and physical CP NOR with verified offline copies. Without Multi hardware, after explicit risk acknowledgment, follow the Erlla docs to capture the available partitions under your environment. See [AGENTS_EN.md](AGENTS_EN.md).
 2. **Rebuild components offline from official Ver. 6.02**: Extract the three stock Ver. 6.02 inputs and run `python patch/apply.py` (or cross-compile from [src/](src/README_EN.md)) to produce `appFw.so`, `libmpr.so`, and `CPAPP-B.BIN`, verifying every output SHA-256.
-3. **Package full `BODYDATA.DAT` locally & patch the verifier**: Follow the [pinned Erlla repository](https://github.com/Erlla/sony-a7m4-custom-firmware/tree/79c3663b1ac4fda98047c2c4f5769b9d60d25920) to repack the three verified components into a complete non-SSH full SD package (setting the header to `6.03` or `6.01` for easy return to official 6.02), choose public vs. private signing certificate, sign locally, and patch the updater verifier as a separate confirmed step.
+3. **Package full `BODYDATA.DAT` locally (with `nflasha15` LUT symlink & opt-in SSH) & patch the verifier**: Follow the [pinned Erlla repository](https://github.com/Erlla/sony-a7m4-custom-firmware/tree/79c3663b1ac4fda98047c2c4f5769b9d60d25920) to repack the verified components into a complete SD package (`6.03` standard or `6.01` official-return), creating and verifying `data/lut -> /cert/lut` in `dev/nflasha15` (never modifying `dev/nflasha12`). SSH is off by default; if you opt in after the agent's prompt, inject and verify it directly via [tools/build_optional_ssh.py](tools/build_optional_ssh.py). Then choose public vs. private signing certificate, sign locally, and patch the updater verifier.
 4. **One-step SD flash & cold-boot test**: Copy your locally built and verified `BODYDATA.DAT` to the root of a spare SD card and run the camera's software update menu. After completion, **power off normally, disconnect all external power/USB, remove and reinsert the battery for a cold boot**, and verify shooting, playback, and desktop decoding.
 
 ---
@@ -92,7 +93,7 @@ The script verifies all inputs, applies the diffs, and checks every output SHA-2
 
 | Diff File | Output Component | Output SHA-256 | Diff Runs |
 | --- | --- | --- | ---: |
-| [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `933388ce678633b273a901588a12afa700a5fc3452ca6348716e59fbc2ebfaeb` | `866` |
+| [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `09a408a997a4efec9bc4c86010a5e3bed580f217de4cad785d43d19852333342` | `870` |
 | [patch/libmpr.so.json](patch/libmpr.so.json) | `libmpr.so` | `9d59305aaae7dfb3b741f12abf562890e9081c82f5cbd938318110fdf6fa2dc3` | `161` |
 | [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `48387d8668b4ba840e2190721df3382150f0fb04c8e2c5e2f3fabc70952e29f2` | `1255` |
 
@@ -104,10 +105,40 @@ Every entry in the three JSON manifests records a contiguous byte replacement (`
 - `recording-profiles`: 5-profile Extended Format menu, frame-rate/quality rules, Photo/Direct-Rec isolation, AP→CP format tags, and CP pipeline selection.
 - `open-gate`: 3.5K OG 3:2 geometry, MP4/XML metadata, native 3:2 playback, 65×31 Focus Map, EVF aspect, and rear LCD touch-tracking frame.
 - `bad-pixels`: SplitEE left/right window defect-table mapping for both `0x5002` (2×2 phase-preserving) and `0x0882` 5.8K (1:1 local crop) plus calibration cache invalidation.
-- `lut`: Native custom 3D-LUT menus, HAITA permissions, stock `/usr/data/lut` & shared `AAA` UX layer ID preservation (via `nflasha15` symlink to `/cert/lut`), S-Log3 Base ISO 800 alignment, CP VFX MLUT driver, 124-byte non-uniform grid DMA, and S-Log3 tail-frame drain hold.
+- `lut`: Native custom 3D-LUT menus, HAITA permissions, Custom Key Set unlocks (`Display LUT Switch` / `Select LUT`), stock `/usr/data/lut` & shared `AAA` UX layer ID preservation (via `nflasha15` symlink to `/cert/lut`), S-Log3 Base ISO 800 alignment, CP VFX MLUT driver, 124-byte non-uniform grid DMA, and S-Log3 tail-frame drain hold.
 - `shared-runtime`: Resident code/data regions, CP boot loader copy, and shared runtime framework.
 
 Feature guides reference **VA (virtual addresses)**: for `CPAPP-B.BIN`, `file_offset = VA - 0x108000`; for `appFw.so` and `libmpr.so`, map via each ELF's `PT_LOAD` segments.
+
+---
+
+## Optional: Built-In SSH Patch & One-Command Signing/Version Maintenance
+
+Builds are **SSH-free by default**. On a spare test camera, you may opt into the repository's self-contained SSH patch (reuses stock Ver. 6.02 `/usr/sbin/sshd`, patches `bin/bootin.elf` and `lib/libnss_ssh.so.2` via [patch/optional-ssh/](patch/optional-ssh/) and [tools/ssh_boot_hook.S](tools/ssh_boot_hook.S) with zero hardcoded credentials):
+
+| Optional SSH Diff Manifest | Official 6.02 Source Path | Target Output SHA-256 | Diff Runs |
+| --- | --- | --- | ---: |
+| [patch/optional-ssh/bootin.elf.json](patch/optional-ssh/bootin.elf.json) | `nflasha15/bin/bootin.elf` | `68a6a1c4555a50b3878ca5be85c7ddc02569fa3556ae271d15771ad177ddba0e` | `43` |
+| [patch/optional-ssh/libnss_ssh.so.2.json](patch/optional-ssh/libnss_ssh.so.2.json) | `nflasha15/lib/libnss_ssh.so.2` | `0a6c8be0e1e01298a2ce174e828e70022a5d437b2c0276ed15301c3ce64d68c2` | `11` |
+
+```sh
+# 1. Patch bootin.elf + libnss_ssh.so.2 locally and generate user-chosen SHA-256 crypt hash & fresh ECDSA host key
+python tools/build_optional_ssh.py prepare --base "official-6.02" --out "xavc-optional-ssh"
+
+# 2. Inject into your local dev/nflasha15 ext2 image and verify via e2fsck -fn + 5-file SHA-256 readback
+python tools/build_optional_ssh.py inject --nflasha15 "<path/to/nflasha15>" --ssh-dir "xavc-optional-ssh"
+```
+
+**One-Command Maintenance Over SSH**: Once flashed and connected on your local network, you can run [tools/ssh_maintain_version_sig.py](tools/ssh_maintain_version_sig.py) to **modify the updater signing public key (`/dev/nflasha1`) and camera report version (`/setting/updater/dat4`) in one command** without hardware rewiring (see [AGENTS_EN.md Section 5](AGENTS_EN.md#5-optional-one-command-signing-key--version-maintenance-over-ssh)):
+
+```sh
+# Read-only check of current report version & updater verifier state
+python tools/ssh_maintain_version_sig.py --host <CAMERA_IP> --user service inspect
+
+# Dry-run then apply version + signing key update in one SSH session (auto-backup + SquashFS round-trip + SFTP readback)
+python tools/ssh_maintain_version_sig.py --host <CAMERA_IP> --user service apply --version 6.01 --public-key <YOUR_PUBLIC_PEM> --dry-run
+python tools/ssh_maintain_version_sig.py --host <CAMERA_IP> --user service apply --version 6.01 --public-key <YOUR_PUBLIC_PEM>
+```
 
 ---
 
@@ -119,8 +150,9 @@ Feature guides reference **VA (virtual addresses)**: for `CPAPP-B.BIN`, `file_of
   Set the mode dial to **Movie**, then go to `Menu → Shooting → Image Quality → Extended Format` or select directly from the **Main1** File Format tile. For **`5.8K>4K 1.2x` / `5.8K>HD 1.2x`**, switch the camera's **NTSC/PAL Selector** to **PAL (50p)** first. Selecting any stock **File Format** exits Extended Format immediately; switching to Photo, Direct Rec, or S&Q automatically isolates Extended Format and Log Shooting and restores them upon returning to Movie mode.
 - **Where do I put `.cube` files on the SD card, and what sizes are supported?**
   Place standard **17³ or 33³ `.cube`** files in `/PRIVATE/SONY/PRO/LUT/` on your SD card, then import them via `Shooting → Image Quality → Manage User LUT` into `User1–User16`. Imported LUTs persist inside `/cert/lut` via the `/usr/data/lut -> /cert/lut` symlink across card swaps, reboots, and battery changes (when packaging locally, follow [AGENTS_EN.md](AGENTS_EN.md) to create and verify `data/lut -> /cert/lut` in `dev/nflasha15`).
-- **How do I revert to official Sony Ver. 6.02?**
-  When building your full SD package locally, setting the header version to **`6.01`** while retaining the stock verifier allows you to later place unmodified Sony Ver. 6.02 `BODYDATA.DAT` on an SD card and update back via the camera menu (verify on your spare body first). If built as `6.03`, returning to `6.02` requires re-patching the verifier or restoring via Fastboot backup.
+- **How do I update again or revert to official Sony Ver. 6.02? (Including Optional One-Command SSH Maintenance)**
+  - **Option 1 (SSH-free build)**: Set the local package header version to **`6.01`** while retaining the stock verifier so you can later install unmodified official Sony Ver. 6.02 `BODYDATA.DAT` directly via the camera menu.
+  - **Option 2 (Opt-in SSH access, spare test cameras only)**: When building locally via [AGENTS_EN.md](AGENTS_EN.md), the AI agent will proactively ask whether you want to opt into SSH access. With SSH enabled, you can run [tools/ssh_maintain_version_sig.py](tools/ssh_maintain_version_sig.py) to **modify the updater signing public key (`/dev/nflasha1`) and camera report version (`/setting/updater/dat4`) in one command** (`inspect`, `set-version`, `set-sig`, `apply`, plus `--dry-run`, automatic local snapshots, and full SFTP readback verification) without hardware rewiring.
 - **Do NLEs open 3.5K Open Gate (`3456×2304`) footage natively?**
   Yes. Main clips are standard 10-bit HEVC MP4 files accompanied by `M01.XML` (`<VideoLayout>` synced to `3456×2304 3:2`). DaVinci Resolve, Premiere Pro, and Final Cut Pro recognize the native 3:2 frame for flexible 16:9 horizontal or 9:16 vertical reframing.
 

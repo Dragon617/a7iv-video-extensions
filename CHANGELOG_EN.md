@@ -6,6 +6,29 @@
 
 ---
 
+## LUT Custom Key Unlocks + Opt-In SSH & One-Command Signing/Version Maintenance Tool (2026-12-14)
+
+Synced the latest `main` branch updates and added opt-in SSH guidance with the one-command SSH maintenance tool:
+
+### Updates & Fixes
+
+1. **Unlocked LUT Shortcuts in Custom Key/Dial Set (`DisplayLUTSwitch 0x59C` & `SelectLUT 0x1F5`)**:
+   - Enabled `col19` flags in `appFw.so` Custom Key/Dial Set table (`dword_3F1DBC8`) for **Display LUT Switch** (`0x3F9E6CA`, Movie + Playback) and **Select LUT** (`0x3F44F9E`, Movie), keeping all Still mode flags strictly `0` with zero extra code-slot footprint. Verified on camera and via Unicorn execution of stock `sub_1C17B78` (`lut_custom_key_col19_verified`).
+2. **Added Built-In Opt-In SSH Patch Tooling & One-Command Signing Key / Version Maintenance**:
+   - Published self-contained opt-in SSH diffs and injector: [patch/optional-ssh/bootin.elf.json](patch/optional-ssh/bootin.elf.json) (`68a6a1c4...`, 43 runs), [patch/optional-ssh/libnss_ssh.so.2.json](patch/optional-ssh/libnss_ssh.so.2.json) (`0a6c8be0...`, 11 runs), [tools/ssh_boot_hook.S](tools/ssh_boot_hook.S), and zero-dependency [tools/build_optional_ssh.py](tools/build_optional_ssh.py) (interactive password hashing, fresh ECDSA host-key generation, `dev/nflasha15` injection, `e2fsck -fn`, and 5-file SHA-256 readback verification).
+   - Published [tools/ssh_maintain_version_sig.py](tools/ssh_maintain_version_sig.py) and its offline unit tests [tools/test_ssh_maintain_version_sig.py](tools/test_ssh_maintain_version_sig.py): once SSH is enabled, users can **modify the updater signing public key (`/dev/nflasha1`) and camera report version (`/setting/updater/dat4`) in one command** (`inspect`, `--dry-run`, `set-version`, `set-sig`, `apply`, and `--restore-initrd`, with automatic local backups and full SFTP readback verification).
+   - Updated [README_EN.md](README_EN.md) and [AGENTS_EN.md](AGENTS_EN.md) so AI agents proactively ask whether the user wants to opt into SSH access (off by default; spare test cameras only) and strictly use the built-in `tools/build_optional_ssh.py` when enabled.
+
+### Core Component Checksums (Fully Classified, 0 Unclassified, Verified via `patch/apply.py`)
+
+| Diff Manifest | Output Component | Output SHA-256 | Diff Runs |
+| --- | --- | --- | ---: |
+| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `48387d8668b4ba840e2190721df3382150f0fb04c8e2c5e2f3fabc70952e29f2` | `1255` |
+| [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `09a408a997a4efec9bc4c86010a5e3bed580f217de4cad785d43d19852333342` | `870` |
+| [patch/libmpr.so.json](patch/libmpr.so.json) | `libmpr.so` | `9d59305aaae7dfb3b741f12abf562890e9081c82f5cbd938318110fdf6fa2dc3` | `161` |
+
+---
+
 ## 5.8K Phase-Detect AF Coordinate Fix & LUT `cert-link` Storage Refactor (2026-12-14)
 
 Resolved two core defects on top of the 5.8K/50p baseline and updated the classified JSON diffs, open source code, and mandatory `dev/nflasha15` packaging checks:

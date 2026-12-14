@@ -3,7 +3,7 @@
   "file": "appFw.so",
   "size": 98212632,
   "source_sha256": "1e1b9202eaa69198f20df03dbfdab2f103b206cc4ebcd2e7bd817e6a710018a2",
-  "target_sha256": "933388ce678633b273a901588a12afa700a5fc3452ca6348716e59fbc2ebfaeb",
+  "target_sha256": "09a408a997a4efec9bc4c86010a5e3bed580f217de4cad785d43d19852333342",
   "patches": [
     {
       "offset": "0x60",
@@ -2159,6 +2159,26 @@
       "offset": "0x361e65c",
       "hex": "5d756a94",
       "feature": "open-gate"
+    },
+    {
+      "offset": "0x3f44fa4",
+      "hex": "0101",
+      "feature": "lut"
+    },
+    {
+      "offset": "0x3f44fa9",
+      "hex": "01",
+      "feature": "lut"
+    },
+    {
+      "offset": "0x3f9e6d0",
+      "hex": "0101",
+      "feature": "lut"
+    },
+    {
+      "offset": "0x3f9e6d5",
+      "hex": "010101",
+      "feature": "lut"
     },
     {
       "offset": "0x3fd19da",

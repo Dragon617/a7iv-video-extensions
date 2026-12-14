@@ -564,6 +564,49 @@ def verify_ap(ap_dir: Path, check_wires: bool = True, *, lut_storage: str = 'set
     assert run64(0x313A938) == 0
     cases.append('lut_avail_stubs_and_storage_verified')
 
+    # Verify Custom Key/Dial Set col19 unlocks (DisplayLUTSwitch 0x59c + SelectLUT 0x1f5)
+    # both statically against *item_ea/col0 reference and by running native sub_1C17B78 in Unicorn.
+    ck_rows = {row['name']: row for row in lut['custom_key_col19']}
+    assert set(ck_rows) == {'DisplayLUTSwitch_0x59c', 'SelectLUT_0x1f5'}
+    # Fake util_instance object & vtable for sub_1C17B78:
+    #   +1248 (0x4E0): get_model_col -> returns 19
+    #   +2808 (0xAF8): is_menu_enabled -> returns 1
+    CK_OBJ, CK_VT, CK_STUBS = 0x0900C000, 0x0900C100, 0x0900D000
+    mu.mem_write(CK_OBJ, struct.pack('<Q', CK_VT))
+    mu.mem_write(CK_STUBS, struct.pack('<6I', 0x52800260, 0xD65F03C0, 0x52800020, 0xD65F03C0, 0x2A0003E0, 0xD65F03C0))
+    mu.mem_write(CK_VT + 1248, struct.pack('<Q', CK_STUBS))
+    mu.mem_write(CK_VT + 2808, struct.pack('<Q', CK_STUBS + 8))
+    # Intercept sub_1C17824 (menu_id -> logical_id) inside sub_1C17B78 without needing C++ rb_tree init.
+    ck_mid_to_lid = {0x59C: 0x586, 0x1F5: 0x1E9}
+
+    def hook_ck_map(uc, addr, size, _):
+        if addr == 0x1C17824:
+            mid = uc.reg_read(UC_ARM64_REG_W0)
+            uc.reg_write(UC_ARM64_REG_X0, ck_mid_to_lid[mid])
+            uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
+
+    h_ck = mu.hook_add(UC_HOOK_CODE, hook_ck_map, begin=0x1C17824, end=0x1C17828)
+    try:
+        for name, exp_mid, item_va, col19_va, exp_flags, exp_mtypes in (
+            ('DisplayLUTSwitch_0x59c', 0x59C, 0x3F9E5BC, 0x3F9E6CA,
+             bytes((0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 1)), {14, 15, 19, 20, 21}),
+            ('SelectLUT_0x1f5', 0x1F5, 0x3F44E90, 0x3F44F9E,
+             bytes((0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0)), {14, 15, 19}),
+        ):
+            assert int(ck_rows[name]['item_va'], 16) == item_va
+            assert int(ck_rows[name]['va'], 16) == col19_va
+            assert struct.unpack_from('<I', official_raw, item_va)[0] == exp_mid
+            assert official_raw[col19_va:col19_va + 14] == b'\x00' * 14
+            assert raw[col19_va:col19_va + 14] == exp_flags
+            assert raw[item_va + 4:item_va + 18] == exp_flags  # matches col 0 reference
+            for mtype in range(8, 22):
+                got = run64(0x1C17B78, CK_OBJ, mtype, item_va)
+                exp = 1 if mtype in exp_mtypes else 0
+                assert got == exp, (name, mtype, got, exp)
+    finally:
+        mu.hook_del(h_ck)
+    cases.append('lut_custom_key_col19_verified')
+
     A1, A2 = 0x09009000, 0x09009100
     def set_model(shoot_mode=3, log_sh=1, gamut=0, pp=0, iso=14, iso_min=5, iso_max=26, display_lut=0,
                   still_movie_sw=None, direct_rec=1):

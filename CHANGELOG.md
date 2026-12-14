@@ -6,6 +6,29 @@
 
 ---
 
+## LUT 自定键快捷解锁 + 可选开放 SSH 与一键修改签名/版本号工具（2026-12-14）
+
+同步最新 `main` 主干改动，并新增可选开放 SSH 与 SSH 一键维护工具链：
+
+### 本次更新与修复
+
+1. **解锁 LUT 自定键/转盘快捷设置（`DisplayLUTSwitch 0x59C` & `SelectLUT 0x1F5`）**：
+   - 在 `appFw.so` 自定键/转盘设置表（`dword_3F1DBC8`）中开启 `col19` 标志位：`DisplayLUTSwitch`（`0x3F9E6CA`，动态影像 + 回放启用）与 `SelectLUT`（`0x3F44F9E`，动态影像启用），静止影像位全部保持 `0` 严格隔离，零额外代码槽占用，已通过真机验证及 Unicorn 遍历原厂 `sub_1C17B78` 回归测试（`lut_custom_key_col19_verified`）。
+2. **新增本地构建内置「可选开放 SSH」补丁方案与一键修改签名/版本号脚本**：
+   - 公开完整自包含的可选开放 SSH 补丁与注入工具：[patch/optional-ssh/bootin.elf.json](patch/optional-ssh/bootin.elf.json)（目标 `68a6a1c4...`，43 项）、[patch/optional-ssh/libnss_ssh.so.2.json](patch/optional-ssh/libnss_ssh.so.2.json)（目标 `0a6c8be0...`，11 项）、[tools/ssh_boot_hook.S](tools/ssh_boot_hook.S) 及零第三方依赖脚本 [tools/build_optional_ssh.py](tools/build_optional_ssh.py)（支持本地交互设定密码、生成独立 ECDSA 主机密钥、注入 `dev/nflasha15` 并自动通过 `e2fsck -fn` 与 5 文件全量 SHA-256 回读校验）。
+   - 公开 [tools/ssh_maintain_version_sig.py](tools/ssh_maintain_version_sig.py) 与离线单元测试 [tools/test_ssh_maintain_version_sig.py](tools/test_ssh_maintain_version_sig.py)：开启开放 SSH 后，可在机身开机状态下**一键修改固件签名校验器公钥（`/dev/nflasha1`）与机身显示版本号（`/setting/updater/dat4`）**，支持只读检查（`inspect`）、预演（`--dry-run`）、一键合并更新（`apply`）、恢复官方 `initrd.img`、自动本地快照备份与全量 SFTP 回读校验。
+   - 在 [README.md](README.md) / [AGENTS.md](AGENTS.md)（及英文版）中约定：本地封装全量包前，智能体须主动提醒并询问用户是否选择加入开放 SSH 功能（默认关闭，仅建议备用测试机按需开启），若启用则严格使用本仓库内置 `tools/build_optional_ssh.py` 完成注入与校验。
+
+### 核心组件校验信息（已全分类，0 未归类项，`patch/apply.py` 逐字节验证通过）
+
+| 差分清单 | 输出组件 | 输出 SHA-256 | 差分项数 |
+| --- | --- | --- | ---: |
+| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `48387d8668b4ba840e2190721df3382150f0fb04c8e2c5e2f3fabc70952e29f2` | `1255` |
+| [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `09a408a997a4efec9bc4c86010a5e3bed580f217de4cad785d43d19852333342` | `870` |
+| [patch/libmpr.so.json](patch/libmpr.so.json) | `libmpr.so` | `9d59305aaae7dfb3b741f12abf562890e9081c82f5cbd938318110fdf6fa2dc3` | `161` |
+
+---
+
 ## 5.8K 相位对焦坐标修复与 LUT `cert-link` 存储路径重构（2026-12-14）
 
 在 5.8K/50p 完成版基础上修复两项核心问题，并同步更新补丁 JSON、主分支源码与 `dev/nflasha15` 打包校验规程：

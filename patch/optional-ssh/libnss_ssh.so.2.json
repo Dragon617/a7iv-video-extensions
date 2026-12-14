@@ -1,0 +1,64 @@
+{
+  "file": "libnss_ssh.so.2",
+  "source_path": "nflasha15/lib/libnss_ssh.so.2",
+  "source_sha256": "21c29cad2acc9af2183f81512a2ebdbc729bbf643fc41fd0cd28635944f051e4",
+  "target_sha256": "0a6c8be0e1e01298a2ce174e828e70022a5d437b2c0276ed15301c3ce64d68c2",
+  "size": 10192,
+  "patches": [
+    {
+      "offset": "0x11b8",
+      "hex": "0000",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x11cc",
+      "hex": "000080",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x11fc",
+      "hex": "a1",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x122c",
+      "hex": "e100",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x1265",
+      "hex": "0000",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x1348",
+      "hex": "000080",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x1384",
+      "hex": "a1",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x13b4",
+      "hex": "e100",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x1429",
+      "hex": "726f6f74",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x143d",
+      "hex": "7368000000",
+      "feature": "optional-ssh"
+    },
+    {
+      "offset": "0x1446",
+      "hex": "7573722f7373682f7373685f6e616d655f70617373776f72640000000000000000",
+      "feature": "optional-ssh"
+    }
+  ]
+}
