@@ -16,7 +16,7 @@ This directory documents the **memory layouts, data structures, cross-core IPC p
 | [2. 5.8K Oversampled (`0x0882` Custom Frontend & Full Pipeline)](hs58k-pipeline.md) | Custom `0x0882` (`5760×3240`) frontend attachment, PAL 50p dual profiles, full-screen AF, native 4K Focus Map margins, `0x0882` 1:1 DDX & long-rec link guard | [hs58k_catalog.c](../../../src/cp/hs58k_catalog.c) · [hs58k_hooks.S](../../../src/cp/hs58k_hooks.S) · [hs4k_ddx.c](../../../src/cp/hs4k_ddx.c) |
 | [3. CP `0x5002` SplitEE Pipeline, Breathing Comp & Bad-Pixel Mapping](cp-splitee-pipeline.md) | `k60_split5002_build`/`bind` ABI, private 16 KB stack, `4352×2904` intermediate canvas, L2 main descriptor (`0xBF5EC8/0xBF6A80`) fix, PFR DMM expansion, Pin 0–3 sinks & defect re-projection | [hs4k_splitee.c](../../../src/cp/hs4k_splitee.c) · [hs4k_pipeline.c](../../../src/cp/hs4k_pipeline.c) · [hs4k_ddx.c](../../../src/cp/hs4k_ddx.c) |
 | [3. End-to-End 3.5K Open Gate (`3456×2304`, 3:2)](open-gate-3k5.md) | RC 3:2 aspect bypass, `libmpr.so` / `M01.XML` sync, `/dev/mem` idempotent runtime `AV-CAM.BIN` hot-patching (16 sites), 65×31 ZPD in-place expansion & `sub_1297E8` touch-tracking frame mapping | [ap_ext_menu.c](../../../src/ap/ap_ext_menu.c) · [plans/](../../../src/ap/plans/) · [hs4k_pipeline.c](../../../src/cp/hs4k_pipeline.c) |
-| [4. Native 17³ VFX MLUT Hardware 3D-LUT & Tail-Frame Drain](vfx-mlut-3d-lut.md) | `menu_col=19` / HAITA unlock, `/setting/lut` redirect, 56-byte `'LUT1'` UIPC frames, DMM `0x62A` phys mapping, `MLUT_CONFIG_ENABLE` 124-byte grid DMA, VSYNC routing & S-Log3 `a9` drain hold | [ap_lut_uipc.c](../../../src/ap/ap_lut_uipc.c) · [vfx_mlut.c](../../../src/cp/vfx_mlut.c) |
+| [4. Native 17³ VFX MLUT Hardware 3D-LUT & Tail-Frame Drain](vfx-mlut-3d-lut.md) | `menu_col=19` / HAITA unlock, `cert-link` (`AAA` layer ID preservation + `nflasha15` `/cert/lut` symlink), 56-byte `'LUT1'` UIPC frames, DMM `0x62A` phys mapping, `MLUT_CONFIG_ENABLE` 124-byte grid DMA, VSYNC routing & S-Log3 `a9` drain hold | [ap_lut_uipc.c](../../../src/ap/ap_lut_uipc.c) · [vfx_mlut.c](../../../src/cp/vfx_mlut.c) |
 | [5. ISP Frontend, DMM Memory Domains & Multi-Output Pipeline](isp-and-multi-output-pipeline.md) | Four ISP hardware layers (`CamHead`→`Layer 1/2`→`Post-ISP`), separate AP/CP DMM pools & unit selection, `Pin 0–3` per-pin shared references & `prepared` pool lifetime | [hs4k_pipeline.c](../../../src/cp/hs4k_pipeline.c) · [hs4k_hooks.S](../../../src/cp/hs4k_hooks.S) |
 | [6. Recording & Codec Backend Pipeline (MPR / AVBBC / Imola2)](recording-codec-backend.md) | `ExecReady`/`ExecEncStart`, AVBBC `0x210` queue `0x80550122` forwarding, Imola2 hardware VCD limits, and why 3.5K OG vs. 3.5K HD differ | [ap_ext_menu.c](../../../src/ap/ap_ext_menu.c) · [plans/](../../../src/ap/plans/) |
 | [7. CP Mode Decision, State Snapshots & Tear-Free Switching](cp-mode-decision-and-sync.md) | `0x4000` dispatch & combo validation, `DesiredState (G)` → `Snapshot (B)` double-buffered copy, completion callback `0x30461D` & RC generation consistency | [hs4k_pipeline.c](../../../src/cp/hs4k_pipeline.c) · [hs4k_format.S](../../../src/cp/hs4k_format.S) |
@@ -34,7 +34,7 @@ flowchart TB
         ISO["Photo/Direct-Rec Isolation & Lazy Restore"]
         MPR["libmpr.so + M01.XML 3:2 Sync"]
         AVP["/dev/mem Idempotent AV-CAM.BIN Hot-Patch"]
-        LUTAP["LUT Menu/HAITA + /setting/lut + S-Log3 ISP"]
+        LUTAP["LUT Menu/HAITA + /usr/data/lut -> /cert/lut + S-Log3 ISP"]
         M --> ISO
         M --> MPR
         M --> AVP

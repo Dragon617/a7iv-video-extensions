@@ -42,8 +42,9 @@ CANVAS_BUILDS = {'3840x2560': 0x4B3236CF, '4032x2688': 0x4B3236D0}
 CANVASES = {'4352x2904': (4352, 2904), '4032x2688': (4032, 2688), '3840x2560': (3840, 2560)}
 OUTPUT_35K_BUILD = 0x4B3236D1
 PROFILES_BUILD = 0x4B3236D2
-HS58K_BUILD = 0x4b3236ec
+HS58K_BUILD = 0x4b3236ed
 HS58K_SITES = (
+    ('k58_zpd_scale_bridge', 0x91238a, 'b0b502af'),
     ('k58_slvsec_policy_bridge', 0x3459bc, '53f14ef6'),
     ('k58_arfocus_window_bridge', 0x9452c4, 'f0b503af'),
     ('k58_upm_mode_bridge', 0x457c9c, 'f0b503af'),

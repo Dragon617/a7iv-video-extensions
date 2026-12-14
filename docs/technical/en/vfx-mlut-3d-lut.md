@@ -10,7 +10,7 @@ The CXD90057 SoC includes a hardware **17×17×17 RGB 3D-LUT engine (VFX MLUT)**
 
 ```mermaid
 flowchart TD
-    SD["SD Card /PRIVATE/SONY/PRO/LUT/*.cube"] --> STOR["AP Persistent Import -> /setting/lut (Redirected from /usr/data/lut)"]
+    SD["SD Card /PRIVATE/SONY/PRO/LUT/*.cube"] --> STOR["AP Persistent Import -> /usr/data/lut -> /cert/lut (nflasha15 symlink)"]
     STOR --> DMM["Load DMM 0x62A: 48,000 B (17^3 Table) + 124 B (Non-Uniform Grid)"]
     MENU["AP Menu Unlock (menu_col=19 / 11 HAITA / PPLUT1-4)"] --> ISP["S-Log3 ISP Sync: DRO=OFF, CL=OFF, Base ISO=800 (0x4029)"]
     DMM --> UIPC["AP Sends 56 B 'LUT1' UIPC (QID 0x92AE085A)"]
@@ -25,10 +25,10 @@ flowchart TD
     VSYNC --> DRAIN["Drain Hold (drain_hold): Follow Per-Frame a9[0..3] Until Empty"]
 ```
 
-## 1. AP Unlock: Menus, HAITA & `/setting/lut` Storage
+## 1. AP Unlock: Menus, HAITA & `cert-link` Persistent Storage
 
 - **Menu & HAITA Tables**: Enables 9 LUT menu descriptors, 33 option rows (`menu_col = 19`), 11 HAITA availability entries (with `PPLUT1–4` bounds guards), and exposes `PPLUT1–PPLUT4` (`VA 0x4AB7CBC..0x4AB7CBF`).
-- **Persistent Storage Redirect**: Redirects the absent `/usr/data/lut` mount (`VA 0x4B95C59`, `0x4B95C6B`, `0x313A8E8`, `0x313A938`) to writable `/setting/lut` with auto-mkdir, enabling persistent `User1–User16` imports and native MP4 `ELUT`/`SONYBCUB` embedding.
+- **Stock `/usr/data/lut` Preservation & `nflasha15` Symlink (`cert-link`)**: Because stock `appFw.so` `0x4B95C67` (`AAA\0`, tail of `/usr/data/lut/AAA\0`) is shared by `0x1869A84` (`ux::core::ID::genID("AAA")`) as the first UX layer ID, the patch keeps all 32 stock bytes (`0x4B95C59..0x4B95C78`) untouched. The boot mount hook (`0x313A8E8`) auto-creates `/cert/lut` and `/cert/lut/AAA` on the camera's existing `/cert` partition, paired with a `data/lut -> /cert/lut` symlink inside `dev/nflasha15` (ext2) for persistent `User1–User16` imports and native MP4 `ELUT`/`SONYBCUB` embedding (never modifying `dev/nflasha12`).
 
 ---
 

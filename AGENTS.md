@@ -40,7 +40,10 @@
    python patch/apply.py --base "official-6.02" --out "xavc-patched-components"
    ```
    （高级用户亦可按 [src/README.md](src/README.md) 使用交叉编译器从 `src/` 源码自行构建 `CPAPP-B.BIN`、`appFw.so` 与 `libmpr.so`。）
-4. **本地封装全量 `BODYDATA.DAT`**：参照 Erlla 固定版本仓库的全量固件构建说明，以官方 6.02 明文镜像为底包，同时替换 `dev/nflasha8` 内的 `CPAPP-B.BIN`、`dev/nflasha15` 内的 `lib/appFw.so` 与 `lib/libmpr.so`（保持为普通文件、不注入 SSH）、更新 `dev/nflasha5` 暖启动标记（`WBI2 → WBI3`）与 `part_image.sum` 校验和、按所选变体写入包头版本（`6.03` 或 `6.01`）并重算头 CRC，最后重新封装加密并签名生成完整的 `BODYDATA.DAT`（须为 `757,480,856` 字节），并做离线解包与分区 CRC 复检。**严禁将 BIN 或 SO 改名为 DAT，也不采用 CP 单刷分步方案。**
+4. **本地封装全量 `BODYDATA.DAT`（含 `nflasha15` LUT 软链强制注入与校验）**：参照 Erlla 固定版本仓库的全量固件构建说明，以官方 6.02 明文镜像为底包：
+   - 替换 `dev/nflasha8` 内的 `CPAPP-B.BIN`，以及 `dev/nflasha15` 内的 `lib/appFw.so` 与 `lib/libmpr.so`（保持为普通文件、不注入 SSH）；
+   - **强制写入并校验 `dev/nflasha15` 的 LUT 符号链接**：本版 `appFw.so` 采用 `cert-link` 方案（原厂 `/usr/data/lut` 字符串保持不动以守护共享 `AAA` 图层 ID），必须在 `dev/nflasha15`（ext2）内创建符号链接 **`data/lut -> /cert/lut`**（例如在 Linux/WSL 中执行 `debugfs -w -R "symlink data/lut /cert/lut" <nflasha15>`，若已存在旧节点须先清理再重建），随后运行 `e2fsck -fn <nflasha15>` 与 `debugfs -R "stat data/lut" <nflasha15>`，确认文件系统无错、节点类型为 `symlink` 且目标精确为 `/cert/lut`。**严禁修改、打包或覆盖 `dev/nflasha12`（`/cert` 单机校准分区）**，`appFw.so` 会在开机时自动在机身原 `/cert` 下创建 `/cert/lut` 与 `/cert/lut/AAA`；
+   - 更新 `dev/nflasha5` 暖启动标记（`WBI2 → WBI3`）与 `part_image.sum` 校验和，按所选变体写入包头版本（`6.03` 或 `6.01`）并重算头 CRC，最后重新封装加密并签名生成完整的 `BODYDATA.DAT`（须为 `757,480,856` 字节），并对最终 DAT 做离线解包、分区 CRC 及 `dev/nflasha15` 内 `data/lut -> /cert/lut` 符号链接复检。**严禁将 BIN 或 SO 改名为 DAT，也不采用 CP 单刷分步方案。**
 
 ---
 
@@ -50,7 +53,7 @@
    - **公版证书**：沿用社区公开测试密钥对，配置简单；但公开密钥可由任何人使用，仅适合本地核验自建包。
    - **私有签名证书（推荐自建包使用）**：用户自建 RSA-2048 密钥对并在本地对自建 `BODYDATA.DAT` 签名，机身仅信任自己签发的固件包，安全性更高；但须自行妥善保管私钥，且后续更新需自行重签。
    待用户确认选择后，再参照 Erlla 仓库文档指导完成本地签名与固件校验器 patch。
-2. **刷前终检**：向用户列出本地最终全量 `BODYDATA.DAT` 的版本、大小、SHA-256、离线解包与验签结论、内置三组件哈希、本机备份清单与恢复边界。确认当前机身版本低于待刷包版本（或已按流程满足刷入条件）、原厂电池电量充足且用户当次确认写入。
+2. **刷前终检**：向用户列出本地最终全量 `BODYDATA.DAT` 的版本、大小、SHA-256、离线解包与验签结论、内置三组件哈希、**`dev/nflasha15` 内 `data/lut -> /cert/lut` 符号链接校验结果（与 `e2fsck -fn` 通过记录）**、本机备份清单与恢复边界；若 `data/lut -> /cert/lut` 缺失或指向不符，立即停止并重新封装。确认当前机身版本低于待刷包版本（或已按流程满足刷入条件）、原厂电池电量充足且用户当次确认写入。
 3. **一步刷入与冷启动验收**：
    - 指导用户将最终 `BODYDATA.DAT` 拷入格式化后的备用 SD 卡根目录，插入卡槽 1，通过相机菜单执行软件更新，全程切勿断电或拔卡。
    - 出现报错、进度长时间停滞或异常重启时，保留屏幕提示与现场信息，立即暂停重试。

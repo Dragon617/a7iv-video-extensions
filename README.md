@@ -92,19 +92,19 @@ python patch/apply.py --base "official-6.02" --out "xavc-patched-components"
 
 | 差分清单 | 输出组件 | 输出 SHA-256 | 差分项数 |
 | --- | --- | --- | ---: |
-| [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `f6b3db1511b517b62c2842b25094b1fce4a0e814f05ff86768e4c27ad8124ca7` | `869` |
+| [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `933388ce678633b273a901588a12afa700a5fc3452ca6348716e59fbc2ebfaeb` | `866` |
 | [patch/libmpr.so.json](patch/libmpr.so.json) | `libmpr.so` | `9d59305aaae7dfb3b741f12abf562890e9081c82f5cbd938318110fdf6fa2dc3` | `161` |
-| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `2658199212270e04487a9a95d9344281b0743ca5a17525b5d4cb2ab46f6d4fbd` | `1253` |
+| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `48387d8668b4ba840e2190721df3382150f0fb04c8e2c5e2f3fabc70952e29f2` | `1255` |
 
 ### 如何审阅 JSON 补丁位置
 
 三份 JSON 差分中的每一项均记录一段连续字节替换（`offset` 为相对原文件起始的十六进制偏移，`hex` 为新字节，`feature` 为功能分类），**已全部分类，无未归类项**：
 
-- `hs58k`：5.8K 超采样（`0x0882`，`5760×3240` → 4K/HD 50p）独立目录挂载、全屏对焦、原生 4K 焦点图留白与长录链路防护。
+- `hs58k`：5.8K 超采样（`0x0882`，`5760×3240` → 4K/HD 50p）独立目录挂载、全屏相位对焦与离中心坐标映射（`0x91238A`）、原生 4K 焦点图留白与长录链路防护。
 - `recording-profiles`：五档扩展格式菜单、帧率/画质配置、照片/直接录像隔离、AP→CP 标记传递与 CP 管线选档。
 - `open-gate`：3.5K OG 3:2 几何、MP4/XML 封装、机内回放、全高焦点图、目镜比例与后屏触摸跟踪框。
 - `bad-pixels`：`0x5002`（2×2 保相位）与 `0x0882` 5.8K（1:1 裁剪）SplitEE 左右窗口静态坏点映射与校准缓存失效。
-- `lut`：原生自定义 3D-LUT 菜单、HAITA、`/setting/lut` 存储、S-Log3 Base ISO 800 同步、CP 硬件驱动、124 B 采样网格配置与尾帧排空保护。
+- `lut`：原生自定义 3D-LUT 菜单、HAITA、保留原厂 `/usr/data/lut` 与共享 `AAA` 图层 ID（经 `nflasha15` 软链至 `/cert/lut`）、S-Log3 Base ISO 800 同步、CP 硬件驱动、124 B 采样网格配置与尾帧排空保护。
 - `shared-runtime`：扩展代码/数据段、CP 启动搬运装载与公用运行态框架。
 
 各功能页中的补丁表均以 **VA（虚拟地址）** 标出关键位置：`CPAPP-B.BIN` 按 `文件偏移 = VA - 0x108000` 换算，`appFw.so` / `libmpr.so` 按各自 ELF `PT_LOAD` 段换算。
@@ -118,7 +118,7 @@ python patch/apply.py --base "official-6.02" --out "xavc-patched-components"
 - **「扩展格式」菜单在哪里？怎么开启 5.8K 超采样？怎么退回原厂格式？**
   将模式拨盘拨到「电影（Movie）」，在拍摄菜单的「图像质量 → 文件格式」同级即可看到「扩展格式」，也可以直接在「主（Main1）」界面点击文件格式瓷贴快速切换。其中 **`5.8K>4K 1.2x` / `5.8K>HD 1.2x`** 需先将机身切换为 **PAL 制式（50p）**。任选原厂「文件格式」（如 XAVC S 4K / XAVC HS 4K）即可退出扩展格式；切到照片、直接录像或 S&Q 模式时扩展格式与 Log 拍摄会自动隔离关闭，切回电影模式自动恢复。
 - **自定义 `.cube` 文件要放在 SD 卡哪里？支持什么尺寸？**
-  放在 SD 卡的 `/PRIVATE/SONY/PRO/LUT/` 目录，通过机身菜单「管理用户 LUT」导入至 `User1–User16`（导入后会持久化保存于机身 `/setting/lut`，换卡或关机重启不会丢失）。支持标准 17³ / 33³ `.cube` 文件，机身会自动转为内部 17³ 硬件表。
+  放在 SD 卡的 `/PRIVATE/SONY/PRO/LUT/` 目录，通过机身菜单「管理用户 LUT」导入至 `User1–User16`（导入后经 `/usr/data/lut -> /cert/lut` 持久化保存于机身 `/cert/lut`，换卡或关机重启不会丢失；本地封包时须按 [AGENTS.md](AGENTS.md) 在 `dev/nflasha15` 中创建并校验该符号链接）。支持标准 17³ / 33³ `.cube` 文件，机身会自动转为内部 17³ 硬件表。
 - **自己构建的全量包如何便于退回 Sony 官方 6.02？**
   在自行打包全量 `BODYDATA.DAT` 时，可将包头版本设为 **`6.01`** 并保留原厂更新校验器（即回官方变体）；因机身显示版本低于官方 6.02，后续如需退回原厂，可直接通过相机菜单安装未修改的 Sony 官方 6.02（请先在备用机验证）。若打包为 `6.03`，因版本号高于 6.02，需经更新器 patch 或 Fastboot 备份还原。
 - **3.5K Open Gate 的 3456×2304 素材剪辑软件能直接打开吗？**

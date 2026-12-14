@@ -6,6 +6,29 @@
 
 ---
 
+## 5.8K 相位对焦坐标修复与 LUT `cert-link` 存储路径重构（2026-12-14）
+
+在 5.8K/50p 完成版基础上修复两项核心问题，并同步更新补丁 JSON、主分支源码与 `dev/nflasha15` 打包校验规程：
+
+### 本次修复
+
+1. **修复 5.8K（`0x0882`）相位对焦（PDAF）离中心坐标偏移（CP `0x4B3236ED`）**：
+   - 新增第 65 个 CP ROM Hook `k58_zpd_scale_bridge`（`0x91238A`），将 5.8K `0x0882` 离中心读出窗口（`left = 448`）下的 `rc_sensor` 坐标正确映射至 PDAF `640×428` 坐标系（中心点 `rev_640x480 = [319, 239]`），同步通过 `0x0882`、防抖裁切态与原厂 `0x0880` 负控离线回归测试。
+2. **修复 LUT 共享 UX 图层名 `AAA` 破坏并切换为 `cert-link` 存储方案**：
+   - 定位并修复原厂 `appFw.so` 中 `0x4B95C67`（`/usr/data/lut/AAA\0` 末尾的 `AAA\0`）被 `ux::core::ID::genID("AAA")` 复用为首个 UX 图层 ID 的隐藏约束：先前直接改写为 `/setting/lut` 或左对齐短路径会破坏 `0x4B95C67`，导致 UX 校验异常或循环重启。
+   - 现默认采用经真机验证的 **`cert-link`** 方案：逐字节保留原厂 `0x4B95C59..0x4B95C78`（`/usr/data/lut/AAA\0` 与 `/usr/data/lut\0`），开机挂载钩子（`0x313A8E8`）在机身原 `/cert` 分区自动创建 `/cert/lut` 与 `/cert/lut/AAA`，并由 `dev/nflasha15`（ext2）内的符号链接 `data/lut -> /cert/lut` 承载持久存储。
+   - 在 [AGENTS.md](AGENTS.md) / [AGENTS_EN.md](AGENTS_EN.md) 中新增强制打包与刷前终检约束：本地封装 `BODYDATA.DAT` 时必须在 `dev/nflasha15` 创建并校验 `data/lut -> /cert/lut`（`e2fsck -fn` + `stat` 类型/目标双检），且**严禁修改或覆盖 `dev/nflasha12`（`/cert` 单机校准分区）**。
+
+### 核心组件校验信息（已全分类，0 未归类项，`patch/apply.py` 逐字节验证通过）
+
+| 差分清单 | 输出组件 | 输出 SHA-256 | 差分项数 |
+| --- | --- | --- | ---: |
+| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `48387d8668b4ba840e2190721df3382150f0fb04c8e2c5e2f3fabc70952e29f2` | `1255` |
+| [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `933388ce678633b273a901588a12afa700a5fc3452ca6348716e59fbc2ebfaeb` | `866` |
+| [patch/libmpr.so.json](patch/libmpr.so.json) | `libmpr.so` | `9d59305aaae7dfb3b741f12abf562890e9081c82f5cbd938318110fdf6fa2dc3` | `161` |
+
+---
+
 ## 5.8K 缓存键碰撞修复、XAVC S 5.8K>HD 与 Main1 菜单融合（2026-12-14）
 
 在 5.8K/50p 完成版基础上，合并四项关键修复与界面体验升级，并同步最新编译且全套离线回归通过的补丁 JSON 与源码：

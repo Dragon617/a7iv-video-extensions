@@ -113,6 +113,8 @@ HAITA_PRMID_LIMITS = (
 PP_TABLE_VA    = 0x4AB7CB0
 STR_LUT_AAA_VA = 0x4B95C59
 STR_LUT_DIR_VA = 0x4B95C6B
+UX_LAYER_AAA_VA = 0x4B95C67  # appFw 0x1869A84 reads "AAA" from the end of the path
+LUT_DIRS = {'setting': '/setting/lut', 'cert': '/cert/lut', 'cert-link': '/usr/data/lut'}
 MOUNT_LUT_VA   = 0x313A8E8
 UMOUNT_LUT_VA  = 0x313A938
 PLT_MKDIR_VA   = 0x1717FA0
@@ -160,7 +162,16 @@ def encode_avail_stub(limit: int) -> bytes:
     return blob
 
 
-def encode_mount_lut_patch() -> bytes:
+def encode_mount_lut_patch(aaa_va: int, *, cert_link: bool = False) -> bytes:
+    # The stock /usr/data/lut strings remain file I/O paths. mkdir must use
+    # the backing path even if the symlink is dangling after a /cert reset.
+    dir_va = STR_LUT_DIR_VA
+    tail = b''
+    if cert_link:
+        dir_va = MOUNT_LUT_VA + 13 * 4
+        tail = b'/cert/lut\x00'
+        aaa_va = dir_va + len(tail)
+        tail += b'/cert/lut/AAA\x00'
     pc, words = MOUNT_LUT_VA, []
     def emit(w):
         nonlocal pc
@@ -168,19 +179,20 @@ def encode_mount_lut_patch() -> bytes:
         pc += 4
     emit(0xA9BF7BFD)
     emit(0x910003FD)
-    emit(encode_adrp(pc, STR_LUT_DIR_VA, 0))
-    emit(encode_add_imm(0, 0, STR_LUT_DIR_VA & 0xFFF))
+    emit(encode_adrp(pc, dir_va, 0))
+    emit(encode_add_imm(0, 0, dir_va & 0xFFF))
     emit(0x52803DA1)
     emit(encode_bl(pc, PLT_MKDIR_VA))
-    emit(encode_adrp(pc, STR_LUT_AAA_VA, 0))
-    emit(encode_add_imm(0, 0, STR_LUT_AAA_VA & 0xFFF))
+    emit(encode_adrp(pc, aaa_va, 0))
+    emit(encode_add_imm(0, 0, aaa_va & 0xFFF))
     emit(0x52803DA1)
     emit(encode_bl(pc, PLT_MKDIR_VA))
     emit(0x52800000)
     emit(0xA8C17BFD)
     emit(0xD65F03C0)
-    blob = struct.pack(f'<{len(words)}I', *words)
-    assert len(blob) <= 0x50
+    assert not cert_link or pc == dir_va
+    blob = struct.pack(f'<{len(words)}I', *words) + tail
+    assert len(blob) <= UMOUNT_LUT_VA - MOUNT_LUT_VA
     return blob
 
 
@@ -352,7 +364,7 @@ def compile_ap_lut_uipc() -> tuple[dict[str, bytes], dict[str, int]]:
         }
 
 
-def patch_appfw_custom_lut(raw: bytes) -> tuple[bytes, dict]:
+def patch_appfw_custom_lut(raw: bytes, *, lut_storage: str = 'setting') -> tuple[bytes, dict]:
     """Apply pure Custom LUT + S-Log3 ISP patches directly to official 6.02 appFw.so."""
     elf = ELFFile(BytesIO(raw))
     loads = [s for s in elf.iter_segments() if s['p_type'] == 'PT_LOAD']
@@ -437,23 +449,32 @@ def patch_appfw_custom_lut(raw: bytes) -> tuple[bytes, dict]:
     image[pp_off + 12:pp_off + 16] = b'\x01\x01\x01\x01'
     details['pplut_table_va'] = hex(PP_TABLE_VA)
 
-    # WARNING (2026-12-08/09 device-verified): NEVER redirect LUT storage to /cert/lut
-    # (/dev/nflasha12) or /log/lut (/dev/nflasha11) — both cause bootloop/hang on ILCE-7M4!
-    # ONLY /setting/lut (/dev/nflasha2: vfat rw,sync, verified on main 6.03) is safe.
+    # Keep the suffix used by ux::core::ID::genID at its stock address.
+    # Left-aligning the shorter /cert path here previously produced a ZERO layer ID.
     off_aaa, off_dir = va2off(STR_LUT_AAA_VA), va2off(STR_LUT_DIR_VA)
     assert image[off_aaa:off_aaa + 18] == b'/usr/data/lut/AAA\x00'
     assert image[off_dir:off_dir + 14] == b'/usr/data/lut\x00'
-    image[off_aaa:off_aaa + 18] = b'/setting/lut/AAA\x00\x00'
-    image[off_dir:off_dir + 14] = b'/setting/lut\x00\x00'
+    root = LUT_DIRS[lut_storage]
+    aaa = (root + '/AAA\x00').encode('ascii')
+    directory = (root + '\x00').encode('ascii')
+    assert len(aaa) <= 18 and len(directory) <= 14
+    aaa_va = STR_LUT_DIR_VA - len(aaa)
+    image[off_aaa:off_aaa + 18] = aaa.rjust(18, b'\x00')
+    image[off_dir:off_dir + 14] = directory.ljust(14, b'\x00')
+    assert image[va2off(UX_LAYER_AAA_VA):off_dir] == b'AAA\x00'
 
     mount_off, umount_off = va2off(MOUNT_LUT_VA), va2off(UMOUNT_LUT_VA)
     assert image[mount_off:mount_off + 8] == bytes.fromhex('fd7bbea9c1d200f0')
     assert image[umount_off:umount_off + 8] == bytes.fromhex('fd7bbea9c0d200f0')
-    mount_code = encode_mount_lut_patch()
+    mount_code = encode_mount_lut_patch(aaa_va, cert_link=lut_storage == 'cert-link')
     umount_code = struct.pack('<2I', 0x52800000, 0xD65F03C0)
     image[mount_off:mount_off + len(mount_code)] = mount_code
     image[umount_off:umount_off + len(umount_code)] = umount_code
-    details['storage'] = {'dir': '/setting/lut', 'aaa_dir': '/setting/lut/AAA', 'mount_va': hex(MOUNT_LUT_VA), 'umount_va': hex(UMOUNT_LUT_VA)}
+    details['storage'] = {'dir': root, 'aaa_dir': root + '/AAA', 'aaa_va': hex(aaa_va),
+                          'mount_va': hex(MOUNT_LUT_VA), 'umount_va': hex(UMOUNT_LUT_VA)}
+    if lut_storage == 'cert-link':
+        assert image[off_aaa:off_dir + 14] == raw[off_aaa:off_dir + 14]
+        details['storage']['link_target'] = LUT_DIRS['cert']
 
     blobs, lut_syms = compile_ap_lut_uipc()
     slot_specs = (
@@ -791,12 +812,12 @@ def patch_libmpr_35k(raw: bytes) -> tuple[bytes, dict]:
 
 
 def build_ap(output: Path = DEFAULT_OUTPUT, *, appfw_src: Path = OFFICIAL_APPFW,
-             libmpr_src: Path = OFFICIAL_LIBMPR, hs58k: bool = False) -> dict:
+             libmpr_src: Path = OFFICIAL_LIBMPR, hs58k: bool = False, lut_storage: str = 'setting') -> dict:
     src_appfw = appfw_src.read_bytes()
     assert sha(src_appfw) == OFFICIAL_APPFW_SHA256, 'appFw.so does not match official 6.02 baseline'
     src_libmpr = libmpr_src.read_bytes()
 
-    patched_appfw, lut_details = patch_appfw_custom_lut(src_appfw)
+    patched_appfw, lut_details = patch_appfw_custom_lut(src_appfw, lut_storage=lut_storage)
     patched_appfw, ext_details = patch_appfw_ext_menu(patched_appfw, hs58k=hs58k)
     patched_libmpr, mpr_details = patch_libmpr_35k(src_libmpr)
 
@@ -835,6 +856,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument('--overwrite', action='store_true')
+    parser.add_argument('--lut-storage', choices=LUT_DIRS, default='setting',
+                        help='cert-link requires /usr/data/lut -> /cert/lut. No option migrates existing LUTs.')
     parser.add_argument('--hs58k', action='store_true', help='Development 5.8K menus; requires matching independent CP frontend')
     parser.add_argument('--fast', action='store_true', help='Kept for CLI compatibility (zero UXC files modified)')
     args = parser.parse_args()
@@ -842,7 +865,7 @@ def main() -> int:
     if output.exists() and not args.overwrite:
         parser.error(f'output exists (pass --overwrite): {output}')
 
-    manifest = build_ap(output, hs58k=args.hs58k)
+    manifest = build_ap(output, hs58k=args.hs58k, lut_storage=args.lut_storage)
     lut = manifest['custom_lut']
     ext = manifest['extended_format']
     mpr = manifest['libmpr_35k']
@@ -851,6 +874,7 @@ def main() -> int:
         'architecture': manifest['architecture'],
         'cp_abi': manifest['cp_abi'],
         'appfw_sha256': manifest['files']['lib/appFw.so']['output_sha256'],
+        'lut_storage': lut['storage'],
         'libmpr_sha256': mpr['output_sha256'],
         'ext_slots': {s['name']: f"{s['bytes']}/{s['capacity']}" for s in ext['slots']},
         'ext_hooks': ext['hooks'],

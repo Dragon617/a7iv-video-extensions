@@ -16,7 +16,7 @@
 | [2. 5.8K 超采样（`0x0882` 自定义模式前端与全链路）](hs58k-pipeline.md) | 自定义 `0x0882`（`5760×3240`）模式前端挂载、PAL 50p 双档扩展、全屏相位对焦、原生 4K 焦点图留白、`0x0882` 1:1 坏点映射与长录防护 | [hs58k_catalog.c](../../src/cp/hs58k_catalog.c) · [hs58k_hooks.S](../../src/cp/hs58k_hooks.S) · [hs4k_ddx.c](../../src/cp/hs4k_ddx.c) |
 | [3. CP `0x5002` SplitEE 双路管线与呼吸效应补偿](cp-splitee-pipeline.md) | `k60_split5002_build` / `bind` ABI、私有 16 KB 栈、`4352×2904` 中间画布、L2 主描述符（`0xBF5EC8/0xBF6A80`）补齐、PFR DMM 扩容、Pin 0–3 分发与 SplitEE 坏点重投影 | [hs4k_splitee.c](../../src/cp/hs4k_splitee.c) · [hs4k_pipeline.c](../../src/cp/hs4k_pipeline.c) · [hs4k_ddx.c](../../src/cp/hs4k_ddx.c) |
 | [3. 3.5K Open Gate（3456×2304）六环全链路](open-gate-3k5.md) | RC 3:2 比例旁路、`libmpr.so` / `M01.XML` 尺寸传递、`/dev/mem` 运行期 `AV-CAM.BIN` 16 处幂等热补丁、ZPD 65×31 原地扩展与后屏触摸跟踪框 `sub_1297E8` 精确映射 | [ap_ext_menu.c](../../src/ap/ap_ext_menu.c) · [plans/](../../src/ap/plans/) · [hs4k_pipeline.c](../../src/cp/hs4k_pipeline.c) |
-| [4. 原生 17³ VFX MLUT 硬件 3D-LUT 驱动](vfx-mlut-3d-lut.md) | `menu_col=19` / HAITA 解锁、`/setting/lut` 重定向、`'LUT1'` 56 B UIPC 帧、DMM `0x62A` 物理地址映射、`MLUT_CONFIG_ENABLE` 124 B 非均匀网格 DMA、VSYNC 路由与 S-Log3 尾帧 `a9` 排空保护 | [ap_lut_uipc.c](../../src/ap/ap_lut_uipc.c) · [vfx_mlut.c](../../src/cp/vfx_mlut.c) |
+| [4. 原生 17³ VFX MLUT 硬件 3D-LUT 驱动](vfx-mlut-3d-lut.md) | `menu_col=19` / HAITA 解锁、`cert-link`（保留 `AAA` 图层 ID + `nflasha15` 软链 `/cert/lut`）、`'LUT1'` 56 B UIPC 帧、DMM `0x62A` 物理地址映射、`MLUT_CONFIG_ENABLE` 124 B 非均匀网格 DMA、VSYNC 路由与 S-Log3 尾帧 `a9` 排空保护 | [ap_lut_uipc.c](../../src/ap/ap_lut_uipc.c) · [vfx_mlut.c](../../src/cp/vfx_mlut.c) |
 | [5. 图像前端、DMM 内存域与多路输出管线](isp-and-multi-output-pipeline.md) | ISP 四层硬件域（`CamHead`→`Layer 1/2`→`Post-ISP`）、AP/CP 双 DMM 分配域与 Unit 自动选型、`Pin 0–3` 独立引用契约与 `prepared` 对象生命周期 | [hs4k_pipeline.c](../../src/cp/hs4k_pipeline.c) · [hs4k_hooks.S](../../src/cp/hs4k_hooks.S) |
 | [6. 录制与编解码后端管线（MPR / AVBBC / Imola2）](recording-codec-backend.md) | `ExecReady`/`ExecEncStart`、AVBBC `0x210` 队列 `0x80550122` 转发、Imola2 编码器硬件能力与标准边界、3.5K OG 与 3.5K HD 路线差异 | [ap_ext_menu.c](../../src/ap/ap_ext_menu.c) · [plans/](../../src/ap/plans/) |
 | [7. CP 模式决策、状态副本与无撕裂切换时序](cp-mode-decision-and-sync.md) | `0x4000` 分派与组合表校验、`DesiredState (G)` → `Snapshot (B)` 双缓冲拷贝、完成应答回调 `0x30461D` 与 RC 几何生产同代约束 | [hs4k_pipeline.c](../../src/cp/hs4k_pipeline.c) · [hs4k_format.S](../../src/cp/hs4k_format.S) |
@@ -34,7 +34,7 @@ flowchart TB
         ISO["照片/直接录像隔离 & 延迟恢复"]
         MPR["libmpr.so + M01.XML 3:2 同步"]
         AVP["/dev/mem 幂等热补丁 AV-CAM.BIN"]
-        LUTAP["LUT 菜单/HAITA + /setting/lut + S-Log3 ISP"]
+        LUTAP["LUT 菜单/HAITA + /usr/data/lut -> /cert/lut + S-Log3 ISP"]
         M --> ISO
         M --> MPR
         M --> AVP

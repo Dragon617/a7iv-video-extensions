@@ -10,7 +10,7 @@ Unlocks the α7 IV silicon's built-in **17×17×17 RGB hardware 3D-LUT engine (V
 
 1. Copy standard **17³ or 33³ `.cube`** files into `/PRIVATE/SONY/PRO/LUT/` on your SD card.
 2. Open `Menu → Shooting → Image Quality → Manage User LUT` and import into any `User1–User16` slot.
-3. Imported LUTs are stored persistently inside the camera (`/setting/lut`) and survive card swaps, power cycles, and battery removal.
+3. Imported LUTs are stored persistently inside the camera (`/cert/lut` via the `/usr/data/lut -> /cert/lut` symlink) and survive card swaps, power cycles, and battery removal (when packaging locally, follow [AGENTS_EN.md](../../AGENTS_EN.md) to create and verify `data/lut -> /cert/lut` in `dev/nflasha15`).
 
 ### Step 2: Choose Your Workflow
 
@@ -30,7 +30,7 @@ Unlocks the α7 IV silicon's built-in **17×17×17 RGB hardware 3D-LUT engine (V
 | Component & VA | Role & Technical Details |
 | --- | --- |
 | `appFw.so` · `0x5928AB0`, `0x5907342`, `0x5904962`, `0x5910A3A`, `0x560C110` | Unlocks 9 LUT menu descriptors, 33 option rows for model column `menu_col=19`, and 11 HAITA availability entries (including `PPLUT1–4` bounds clamps). |
-| `appFw.so` · `0x4B95C59`, `0x4B95C6B`, `0x313A8E8`, `0x313A938` | Redirects LUT storage from the absent `/usr/data/lut` mount to persistent `/setting/lut` with automatic directory creation, enabling persistent imports and native MP4 `ELUT`/`SONYBCUB` embedding. |
+| `appFw.so` · `0x313A8E8`, `0x313A938` (stock `0x4B95C59..0x4B95C78` untouched) | Preserves stock `/usr/data/lut/AAA\0` and `/usr/data/lut\0` byte-for-byte so the shared `0x4B95C67` (`AAA\0`) UX layer ID stays intact; the boot mount hook auto-creates `/cert/lut` and `/cert/lut/AAA` on the camera's existing `/cert` partition, paired with the `data/lut -> /cert/lut` symlink inside `dev/nflasha15` (ext2) for persistent imports and native MP4 `ELUT`/`SONYBCUB` embedding. |
 | `appFw.so` · `0x35E7A60`, `0x35E7A68`, `0x35E7A70`, `0x35E7A78` | Replaces four stubbed LUT IPC calls (`SetDisplayLut`, `SetLutParam`, `ApplyLut`, `SetUserLut`) with `'LUT1'` UIPC messages carrying slot state, display toggle, and DMM `0x62A` physical buffer addresses to CP. |
 | `appFw.so` · `0x35F4A74`, `0x35F66FC`, `0x35EEE70`, `0x359EFB4` | Synchronizes S-Log3 ISP (DRO/CL off + PP8/9), Base ISO 800 (`0x4029`), and bulk `0x4063` boot/wake/playback replay; keeps the PPLUT ISP source in S-Log3/SG3.Cine so `S-Gamut3` user slots perform a single gamut conversion via CP Look 5 `SG3CTOSG3`, and reloads the full `48,000 + 124 B` table after bulk reply for automatic cold-boot restore. |
 | `appFw.so` · `0x4AB7CBC..0x4AB7CBF` | Enables the four `PPLUT1–PPLUT4` slots in the Picture Profile table. |

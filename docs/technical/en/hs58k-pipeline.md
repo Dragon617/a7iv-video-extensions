@@ -42,13 +42,13 @@ With `K58_MENU` enabled (`build_hs4k_ap.py --hs58k`), the Zero-UXC Extended Form
 
 1. **Untouched Stock Catalog**: Stock entries `0..29` in ROM remain byte-for-byte identical. CP dynamically attaches row 30 (`0x0882`, `5760×3240`) in a private catalog and intercepts lookup hooks (`0x255988`, `0x255FE4`, `0x2562E4`, `0x89B9EA`, `0xA24E68`, `0xC98314`) only when `0x0882` is active.
 2. **Seamless Downstream Integration**: The custom `0x0882` frontend feeds `5760×3240` directly into symmetric SplitEE processing, ISP developing, RC oversampling to 4K/HD, and concurrent 17³ VFX MLUT 3D-LUT processing.
-3. **Balanced Resident Footprint**: Coexists alongside all `0x5002` profiles and VFX MLUT within the existing `.text` / `.stream` reservations (`64` hooks total, `.text = 6916/7712 (89.7%)`, `.stream = 13672/15344 (89.1%)`).
+3. **Balanced Resident Footprint**: Coexists alongside all `0x5002` profiles and VFX MLUT within the existing `.text` / `.stream` reservations (`65` hooks total, `.text = 6928/7712 (89.8%)`, `.stream = 13800/15344 (89.9%)`).
 
 ---
 
 ## 4. Downstream Subsystems: AF, Focus Map, 1:1 DDX & Long-Rec Guard
 
-1. **Full-Screen Phase-Detect AF (`0x457C9C` / `0x93D37A`)**: `k58_init_zaf_sgc()` atomically publishes an immutable per-boot AF timing table dedicated to `0x0882`, keeping 50p continuous AF and tracking responsive across the frame.
+1. **Full-Screen Phase-Detect AF & Off-Center Coordinate Translation (`0x457C9C` / `0x93D37A` / `0x91238A`)**: `k58_init_zaf_sgc()` atomically publishes an immutable per-boot AF timing table dedicated to `0x0882`, while `k58_zpd_scale_bridge` (`0x91238A`) translates off-center `rc_sensor` coordinates (`left = 448`) into the PDAF `640×428` coordinate space (`rev_640x480 = [319, 239]` at center), keeping 50p continuous AF and tracking accurately aligned across the frame.
 2. **Native 4K Focus Map Margins (`0x9452C4`)**: Aligns Focus Map boundaries to native 4K proportions (`[3, 2, 74, 41]`, and `[4, 2, 72, 41]` under active EIS) exclusively for `0x0882`, leaving stock `0x0880` / `0x0821` untouched.
 3. **Zero-New-ROM-Hook `0x0882` 1:1 SplitEE Bad-Pixel Mapping (`hs4k_ddx.c`)**: Reuses existing `0x7D9EA6` / `0x7DDA94` / `0x7DA8B2` hooks to crop per-body factory and user defect tables 1:1 onto the SplitEE left/right windows (private indices `27 / 28`; see [SplitEE DDX Guide](splitee-ddx-and-black-level.md)).
 4. **Long-Recording Link Guard (`0x3459BC`)**: Scoped strictly to `0x0882` in `hs58k_hooks.S` to prevent rare link counter anomalies from stalling or resetting long recordings while passing all stock modes straight through.

@@ -38,7 +38,7 @@ import inject_ddx_5002 as ddx_codec
 CP_DIR = ROOT / 'build/dev/cp-hs58k'
 OUT_DIR = ROOT / 'build/analysis/hs58k-final'
 BASE = 0x108000
-EXPECTED_BUILD = '0x4b3236ec'
+EXPECTED_BUILD = '0x4b3236ed'
 EXPECTED_TUNE = (420, 3428, 0, 448, 1, 783, 1630, 0x000c2503)
 EXPECTED_ZAF_SHA = '17cd8685ac37440e36f8232661155453a19af353d9b40ebab0f10403eafb3921'
 
@@ -61,7 +61,7 @@ def test_contract_and_layout(meta: dict, cp_bytes: bytes) -> bool:
     assert digest == meta['cp_sha256']
     assert meta['protocol_build'] == EXPECTED_BUILD
     has_rx1 = 'rx1' in meta
-    assert meta['hook_count'] == (67 if has_rx1 else 64), meta['hook_count']
+    assert meta['hook_count'] == (68 if has_rx1 else 65), meta['hook_count']
     assert meta['text_bytes'] < meta['text_reserved_bytes'] * 0.90
     assert meta['stream_bytes'] < meta['stream_reserved_bytes'] * 0.90
     if has_rx1:
@@ -301,6 +301,9 @@ def run_full_suite(cp_dir: Path = CP_DIR):
     # 6. SplitEE preview cache key distinctness (0x0882 vs 0x5002 across Receiver/IPL0/IPL1/IPL2)
     cache_key_report = verify_preview_cache_key_distinct(cp_dir)
 
+    # 7. 0x0882 off-center PDAF crop coordinate translation (0x91238A hook via 0x913810 & 0x914200)
+    pdaf_offset_report = verify_pdaf_crop_offset(cp_dir)
+
     if has_rx1:
         # RXE5v001 zero-extra-MMIO ring check
         uc.mem_write(0x1567c00, bytes(512))
@@ -333,6 +336,7 @@ def run_full_suite(cp_dir: Path = CP_DIR):
         'slvsec_esd_guard': {'0x0882': ev_882, '0x0821_neg': ev_821},
         'ddx_0882': ddx_report,
         'preview_cache_key': cache_key_report,
+        'pdaf_crop_offset': pdaf_offset_report,
     }
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     (OUT_DIR / 'verification_final.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf8')
@@ -595,6 +599,71 @@ def verify_preview_cache_key_distinct(cp_dir: Path) -> dict:
         assert k_880 == 0x0880, (name, hex(k_880))
         out[name] = {'0x0882': hex(k_882), '0x5002': hex(k_5002), '0x0880_neg': hex(k_880)}
     return out
+
+
+def verify_pdaf_crop_offset(cp_dir: Path) -> dict:
+    """Verify 0x91238A translates 0x0882 off-center rc_sensor into full-sensor 640x428 ZPD space."""
+    mu, _, _, _ = load_cp_uc(cp_dir)
+    a1 = 0x02068000
+    a2 = 0x02069000
+    pt = 0x0206A000
+
+    def run_scale(mode: int, rc: tuple, full: tuple = (7032, 4688), box_sh6=(300 << 6, 194 << 6, 340 << 6, 234 << 6)):
+        mu.mem_write(0x011D09E8, struct.pack('<I', mode))
+        mu.mem_write(0x011D12F4, struct.pack('<4I', *rc))
+        mu.mem_write(0x01375140, struct.pack('<I', full[0]))
+        mu.mem_write(0x01375148, struct.pack('<I', full[1]))
+        mu.mem_write(0x014F1161, b'\x00')       # reset cached scale in 0x913810
+        mu.mem_write(0x01126688, bytes(8))
+        mu.mem_write(a1, bytes(160))
+        mu.mem_write(a1 + 80, struct.pack('<6I', full[1], full[0], rc[0], rc[1], rc[2], rc[3]))
+        mu.mem_write(a2, bytes(512))
+        mu.mem_write(a2 + 0, struct.pack('<2i', 640, 428))
+        mu.mem_write(a2 + 8, struct.pack('<4i', 0, 34, 640, 394))     # 16:9 valid display bounds (sh=0)
+        mu.mem_write(a2 + 64, struct.pack('<4i', *box_sh6))            # box 0 (sh=6)
+        mu.mem_write(a2 + 80, struct.pack('<BBHH', 1, 0, 6, 32))       # enabled=1, sh=6, half=32
+        mu.mem_write(a2 + 88, struct.pack('<4i', 290, 184, 350, 244))  # box 1 (sh=0)
+        mu.mem_write(a2 + 104, struct.pack('<BBHH', 1, 0, 0, 0))       # enabled=1, sh=0
+        call_fn(mu, 0x913810, a1, a2)
+        valid = list(struct.unpack('<4i', mu.mem_read(a2 + 8, 16)))
+        b0 = list(struct.unpack('<4i', mu.mem_read(a2 + 64, 16)))
+        b1 = list(struct.unpack('<4i', mu.mem_read(a2 + 88, 16)))
+        # Reverse-map box 0 center via native cp_ZpdMapSensorPointToDisplay640x480 (0x914200)
+        cx = ((b0[0] + b0[2]) // 2 + 32) >> 6
+        cy = ((b0[1] + b0[3]) // 2 + 32) >> 6
+        mu.mem_write(pt, struct.pack('<2H', cx, cy))
+        call_fn(mu, 0x914200, a2 + 8, pt, pt + 2)
+        rev = list(struct.unpack('<2H', mu.mem_read(pt, 4)))
+        return {'valid': valid, 'box_sh6': b0, 'box_sh0': b1, 'center_640': [cx, cy], 'rev_640x480': rev}
+
+    # 1) Real-device 0x0882 (left=448, y=702, 5759x3239) -> shifted left by 16 units (176 sensor px)
+    r882 = run_scale(0x0882, (448, 702, 5759, 3239))
+    assert r882['valid'] == [43, 67, 566, 360], r882
+    assert r882['center_640'] == [304, 213], r882
+    assert r882['box_sh0'] == [280, 189, 329, 238], r882
+    assert r882['box_sh6'] == [18405, 12564, 20500, 14659], r882
+    assert r882['rev_640x480'] == [319, 239], r882
+
+    # 2) Simulated Active EIS crop inside 0x0882 -> dynamically tracks rc_sensor center
+    r882_eis = run_scale(0x0882, (650, 820, 5200, 2925))
+    # Expected center: (2*(650+12)+5200 - 7032)*320/7032 = -23.1 -> valid center ~297
+    assert abs((r882_eis['valid'][0] + r882_eis['valid'][2]) // 2 - 297) <= 1, r882_eis
+    assert r882_eis['rev_640x480'] in ([319, 239], [320, 240], [319, 240], [320, 239]), r882_eis
+
+    # 3) Negative controls: stock modes untouched even if 0x11D12F4 holds off-center 448
+    r880_neg = run_scale(0x0880, (448, 702, 5759, 3239))
+    r821_neg = run_scale(0x0821, (448, 702, 5759, 3239))
+    r5002_neg = run_scale(0x5002, (448, 702, 5759, 3239))
+    for neg in (r880_neg, r821_neg, r5002_neg):
+        assert neg['valid'] == [59, 68, 582, 361], neg
+        assert neg['center_640'] == [320, 214], neg
+        assert neg['rev_640x480'] == [319, 239], neg
+
+    return {
+        '0x0882': r882,
+        '0x0882_eis': r882_eis,
+        '0x0880_neg': r880_neg['valid'],
+    }
 
 
 if __name__ == '__main__':

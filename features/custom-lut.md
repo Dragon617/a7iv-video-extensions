@@ -10,7 +10,7 @@
 
 1. 将标准 **17³ 或 33³ `.cube`** 文件拷入 SD 卡的 `/PRIVATE/SONY/PRO/LUT/` 目录（英文数字文件名，遵循索尼标准 LUT 命名）。
 2. 在机身菜单进入 `拍摄 → 图像质量 → 管理用户 LUT`，选择 `User1–User16` 任一空槽位导入。
-3. 导入后的 LUT 会持久化保存在机身内部 `/setting/lut`，换卡、关机重启或拔电池都不会丢失。
+3. 导入后的 LUT 会通过 `/usr/data/lut -> /cert/lut` 符号链接持久化保存在机身内部 `/cert/lut`，换卡、关机重启或拔电池都不会丢失（本地封装全量包时须按 [AGENTS.md](../AGENTS.md) 在 `dev/nflasha15` 内创建并校验 `data/lut -> /cert/lut`）。
 
 ### 第二步：按后期/交付需求选用工作模式
 
@@ -30,7 +30,7 @@
 | 组件与位置（VA） | 补丁职责与实现细节 |
 | --- | --- |
 | `appFw.so` · `0x5928AB0`、`0x5907342`、`0x5904962`、`0x5910A3A`、`0x560C110` | 解锁机型列 `menu_col=19` 对应的 9 组 LUT 菜单描述符、33 行选项及 11 项 HAITA 权限检查（含 `PPLUT1–4` 越界防护）。 |
-| `appFw.so` · `0x4B95C59`、`0x4B95C6B`、`0x313A8E8`、`0x313A938` | 原厂指向不存在的 `/usr/data/lut` 分区；补丁将路径重定向至机身持久可写的 `/setting/lut` 并自动建目录，支撑导入持久保存与 MP4 `ELUT`/`SONYBCUB` 原生内嵌。 |
+| `appFw.so` · `0x313A8E8`、`0x313A938`（保留原厂 `0x4B95C59..0x4B95C78`） | 完整保留原厂 `/usr/data/lut/AAA\0` 与 `/usr/data/lut\0` 字符串以守护被 `ux::core::ID::genID("AAA")` 复用的 `0x4B95C67` 图层 ID；开机挂载钩子在机身原 `/cert` 自动创建 `/cert/lut` 与 `/cert/lut/AAA`，配合 `dev/nflasha15`（ext2）符号链接 `data/lut -> /cert/lut` 支撑导入持久保存与 MP4 `ELUT`/`SONYBCUB` 原生内嵌。 |
 | `appFw.so` · `0x35E7A60`、`0x35E7A68`、`0x35E7A70`、`0x35E7A78` | 替换原厂被编译为空桩的 4 个 LUT 接口（`SetDisplayLut` / `SetLutParam` / `ApplyLut` / `SetUserLut`），经 `'LUT1'` UIPC 消息将槽位、显示开关与 DMM `0x62A` 共享缓冲物理地址实时发往 CP。 |
 | `appFw.so` · `0x35F4A74`、`0x35F66FC`、`0x35EEE70`、`0x359EFB4` | 同步 S-Log3 ISP（DRO/CL 关闭 + PP8/9 参数）、Base ISO 800（`0x4029`）与冷开机/唤醒/回放返回重放；在 PPLUT 模式下令 ISP 源固定为 S-Log3 / SG3.Cine，使 `S-Gamut3` 用户槽由 CP Look 5 `SG3CTOSG3` 完成单次色域转换，并在批量回复后重载 48,000 + 124 B 完整用户表实现开机自动恢复。 |
 | `appFw.so` · `0x4AB7CBC..0x4AB7CBF` | 开放图片配置文件表中的 `PPLUT1–PPLUT4` 四个槽位。 |

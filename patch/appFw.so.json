@@ -3,7 +3,7 @@
   "file": "appFw.so",
   "size": 98212632,
   "source_sha256": "1e1b9202eaa69198f20df03dbfdab2f103b206cc4ebcd2e7bd817e6a710018a2",
-  "target_sha256": "f6b3db1511b517b62c2842b25094b1fce4a0e814f05ff86768e4c27ad8124ca7",
+  "target_sha256": "933388ce678633b273a901588a12afa700a5fc3452ca6348716e59fbc2ebfaeb",
   "patches": [
     {
       "offset": "0x60",
@@ -752,22 +752,22 @@
     },
     {
       "offset": "0x313a8ef",
-      "hex": "91",
+      "hex": "910000",
       "feature": "lut"
     },
     {
-      "offset": "0x313a8f4",
-      "hex": "00",
+      "offset": "0x313a8f3",
+      "hex": "90007024",
       "feature": "lut"
     },
     {
       "offset": "0x313a8f8",
-      "hex": "a13d8052a9759797c0d2",
+      "hex": "a13d8052a97597970000",
       "feature": "lut"
     },
     {
       "offset": "0x313a903",
-      "hex": "f000643191a13d8052a575979700008052fd7bc1a8c0035fd6",
+      "hex": "9000982491a13d8052a575979700008052fd7bc1a8c0035fd62f636572742f6c7574002f636572742f6c75742f41414100",
       "feature": "lut"
     },
     {
@@ -2328,21 +2328,6 @@
     {
       "offset": "0x4ab7cbc",
       "hex": "01010101",
-      "feature": "lut"
-    },
-    {
-      "offset": "0x4b95c5a",
-      "hex": "73657474696e672f6c75742f41",
-      "feature": "lut"
-    },
-    {
-      "offset": "0x4b95c69",
-      "hex": "00",
-      "feature": "lut"
-    },
-    {
-      "offset": "0x4b95c6c",
-      "hex": "73657474696e672f6c757400",
       "feature": "lut"
     },
     {

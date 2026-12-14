@@ -6,6 +6,29 @@
 
 ---
 
+## 5.8K Phase-Detect AF Coordinate Fix & LUT `cert-link` Storage Refactor (2026-12-14)
+
+Resolved two core defects on top of the 5.8K/50p baseline and updated the classified JSON diffs, open source code, and mandatory `dev/nflasha15` packaging checks:
+
+### Fixes
+
+1. **Fixed 5.8K (`0x0882`) Phase-Detect AF (PDAF) Off-Center Coordinate Offset (CP `0x4B3236ED`)**:
+   - Added CP ROM hook #65 `k58_zpd_scale_bridge` (`0x91238A`) to translate off-center `rc_sensor` coordinates (`left = 448`) into the PDAF `640×428` coordinate space (`rev_640x480 = [319, 239]` at center), verified offline across `0x0882`, EIS crop, and stock `0x0880` negative control.
+2. **Fixed Shared UX Layer ID `AAA` Corruption & Adopted `cert-link` LUT Storage**:
+   - Identified that stock `appFw.so` `0x4B95C67` (`AAA\0`, tail of `/usr/data/lut/AAA\0`) is shared by `ux::core::ID::genID("AAA")` as the first UX layer ID; earlier path rewrites could corrupt `0x4B95C67` and trigger UX aborts/bootloops.
+   - Switched to the hardware-verified **`cert-link`** design: preserves stock `0x4B95C59..0x4B95C78` (`/usr/data/lut/AAA\0` and `/usr/data/lut\0`) byte-for-byte, auto-creates `/cert/lut` and `/cert/lut/AAA` on the camera's existing `/cert` partition at boot (`0x313A8E8`), and persists user LUTs via a `data/lut -> /cert/lut` symlink inside `dev/nflasha15` (ext2).
+   - Updated [AGENTS.md](AGENTS.md) and [AGENTS_EN.md](AGENTS_EN.md) with mandatory packaging and pre-flash verification rules: every local `BODYDATA.DAT` build MUST create and verify `data/lut -> /cert/lut` inside `dev/nflasha15` (`e2fsck -fn` + `stat` type/target check) and **NEVER modify or overwrite `dev/nflasha12` (the per-body `/cert` partition)**.
+
+### Core Component Checksums (Fully Classified, 0 Unclassified, Verified via `patch/apply.py`)
+
+| Diff Manifest | Output Component | Output SHA-256 | Diff Runs |
+| --- | --- | --- | ---: |
+| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `48387d8668b4ba840e2190721df3382150f0fb04c8e2c5e2f3fabc70952e29f2` | `1255` |
+| [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `933388ce678633b273a901588a12afa700a5fc3452ca6348716e59fbc2ebfaeb` | `866` |
+| [patch/libmpr.so.json](patch/libmpr.so.json) | `libmpr.so` | `9d59305aaae7dfb3b741f12abf562890e9081c82f5cbd938318110fdf6fa2dc3` | `161` |
+
+---
+
 ## 5.8K Cache-Key Collision Fix, XAVC S 5.8K>HD & Main1 Menu Integration (2026-12-14)
 
 Merged four key stability fixes and UI upgrades on top of the 5.8K/50p build, with rebuilt and fully regression-verified JSON diffs and source code:

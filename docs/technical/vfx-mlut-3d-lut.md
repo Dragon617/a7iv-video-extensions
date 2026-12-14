@@ -10,7 +10,7 @@ CXD90057 硬件原生内置 **17×17×17 RGB 3D-LUT 引擎（VFX MLUT）**，且
 
 ```mermaid
 flowchart TD
-    SD["SD 卡 /PRIVATE/SONY/PRO/LUT/*.cube"] --> STOR["AP 导入持久化 -> /setting/lut (重定向自 /usr/data/lut)"]
+    SD["SD 卡 /PRIVATE/SONY/PRO/LUT/*.cube"] --> STOR["AP 导入持久化 -> /usr/data/lut -> /cert/lut (nflasha15 软链)"]
     STOR --> DMM["装载至 DMM 0x62A: 48,000 B (17^3 表) + 124 B (非均匀网格)"]
     MENU["AP 菜单解锁 (menu_col=19 / 11 HAITA / PPLUT1-4)"] --> ISP["S-Log3 ISP 同步: DRO=OFF, CL=OFF, Base ISO=800 (0x4029)"]
     DMM --> UIPC["AP 发送 56 B 'LUT1' UIPC (QID 0x92AE085A)"]
@@ -25,13 +25,14 @@ flowchart TD
     VSYNC --> DRAIN["退场排空 (drain_hold): 按逐帧 a9[0..3] 保持至尾帧排空"]
 ```
 
-## 1. AP 侧解锁：菜单、HAITA 与 `/setting/lut` 重定向
+## 1. AP 侧解锁：菜单、HAITA 与 `cert-link` 持久存储
 
 1. **菜单与权限表解锁**：
    - 将机型列 `menu_col = 19` 对应的 9 组 LUT 菜单描述符、33 行选项及 11 项 HAITA 权限检查表项全部启用（含 `PPLUT1–4` 槽位索引越界防护）；
    - 在图片配置文件表（VA `0x4AB7CBC..0x4AB7CBF`）中开放 `PPLUT1–PPLUT4`。
-2. **持久路径重定向**：
-   - α7 IV 未挂载原厂写死的 `/usr/data/lut` 分区；补丁在 `appFw.so`（VA `0x4B95C59`、`0x4B95C6B`、`0x313A8E8`、`0x313A938`）将路径重定向至机身持久可写的 `/setting/lut` 并自动建目录，使 `User1–User16` 跨关机/换卡持久化，且原厂 MP4 `ELUT` / `SONYBCUB` 内嵌逻辑无需重写即可工作。
+2. **保留原厂 `/usr/data/lut` 与 `nflasha15` 符号链接（`cert-link`）**：
+   - 原厂 `appFw.so` 的 `0x4B95C67`（`/usr/data/lut/AAA\0` 末尾的 `AAA\0`）被 `0x1869A84`（`ux::core::ID::genID("AAA")`）复用为首个 UX 图层 ID，直接覆盖会破坏 `AAA\0` 引发启动异常。
+   - 补丁完整保留原厂 `0x4B95C59..0x4B95C78`（`/usr/data/lut/AAA\0` 与 `/usr/data/lut\0`），仅在开机挂载钩子（`0x313A8E8`）中自动创建 `/cert/lut` 与 `/cert/lut/AAA`，并在 `dev/nflasha15`（ext2）内通过符号链接 `data/lut -> /cert/lut` 指向可写分区，使 `User1–User16` 跨关机/换卡持久化且原厂 MP4 `ELUT` / `SONYBCUB` 内嵌逻辑原样工作（严禁触碰单机校准分区 `dev/nflasha12`）。
 
 ---
 

@@ -71,7 +71,7 @@ def check_tracking_frame(mu, call, publish, select):
 def verify_image(directory):
     mu, meta, _, syms = load_cp_uc(directory)
     if meta['cp_sha256']=='2658199212270e04487a9a95d9344281b0743ca5a17525b5d4cb2ab46f6d4fbd':
-        assert meta['hs58k'] and meta['protocol_build']=='0x4b3236ec'
+        assert meta['hs58k'] and meta['protocol_build']=='0x4b3236ed'
     elif meta['cp_sha256']=='8a62c9c8db22bec2d0bf963f0d5a5b8f17d51c6b0459f524d71985819bca3e8b':
         assert meta['hs58k'] and meta['protocol_build']=='0x4b3236eb'
     elif meta['cp_sha256']=='6590543d3d89cab35728827f303e340c64a381521d967e7ac19dedb258bb2e03':
@@ -289,7 +289,7 @@ def verify_image(directory):
         assert select() == 0
         st = get(syms['k60_stream_bound'])
         # Fixed offsets derived from C layout; family/diag ABI remains fixed.
-        if meta.get('protocol_build') in ('0x4b3236eb', '0x4b3236ec'):
+        if meta.get('protocol_build') in ('0x4b3236eb', '0x4b3236ec', '0x4b3236ed'):
             assert get(st + 56) == 44888
         elif meta.get('protocol_build') in ('0x4b3236e5', '0x4b3236e6', '0x4b3236e7', '0x4b3236e8', '0x4b3236e9', '0x4b3236ea'):
             assert get(st + 56)==44776

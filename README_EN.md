@@ -92,19 +92,19 @@ The script verifies all inputs, applies the diffs, and checks every output SHA-2
 
 | Diff File | Output Component | Output SHA-256 | Diff Runs |
 | --- | --- | --- | ---: |
-| [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `f6b3db1511b517b62c2842b25094b1fce4a0e814f05ff86768e4c27ad8124ca7` | `869` |
+| [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `933388ce678633b273a901588a12afa700a5fc3452ca6348716e59fbc2ebfaeb` | `866` |
 | [patch/libmpr.so.json](patch/libmpr.so.json) | `libmpr.so` | `9d59305aaae7dfb3b741f12abf562890e9081c82f5cbd938318110fdf6fa2dc3` | `161` |
-| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `2658199212270e04487a9a95d9344281b0743ca5a17525b5d4cb2ab46f6d4fbd` | `1253` |
+| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `48387d8668b4ba840e2190721df3382150f0fb04c8e2c5e2f3fabc70952e29f2` | `1255` |
 
 ### Inspecting Patch Locations
 
 Every entry in the three JSON manifests records a contiguous byte replacement (`offset` in hex from file start, replacement `hex`, and `feature` tag). **All entries are classified (`0` unclassified):**
 
-- `hs58k`: Independent `0x0882` 5.8K oversampled (`5760×3240` → 4K/HD PAL 50p) catalog attachment, full-screen AF, native 4K Focus Map margins, and long-recording link guard.
+- `hs58k`: Independent `0x0882` 5.8K oversampled (`5760×3240` → 4K/HD PAL 50p) catalog attachment, full-screen phase-detect AF with off-center coordinate translation (`0x91238A`), native 4K Focus Map margins, and long-recording link guard.
 - `recording-profiles`: 5-profile Extended Format menu, frame-rate/quality rules, Photo/Direct-Rec isolation, AP→CP format tags, and CP pipeline selection.
 - `open-gate`: 3.5K OG 3:2 geometry, MP4/XML metadata, native 3:2 playback, 65×31 Focus Map, EVF aspect, and rear LCD touch-tracking frame.
 - `bad-pixels`: SplitEE left/right window defect-table mapping for both `0x5002` (2×2 phase-preserving) and `0x0882` 5.8K (1:1 local crop) plus calibration cache invalidation.
-- `lut`: Native custom 3D-LUT menus, HAITA permissions, `/setting/lut` storage, S-Log3 Base ISO 800 alignment, CP VFX MLUT driver, 124-byte non-uniform grid DMA, and S-Log3 tail-frame drain hold.
+- `lut`: Native custom 3D-LUT menus, HAITA permissions, stock `/usr/data/lut` & shared `AAA` UX layer ID preservation (via `nflasha15` symlink to `/cert/lut`), S-Log3 Base ISO 800 alignment, CP VFX MLUT driver, 124-byte non-uniform grid DMA, and S-Log3 tail-frame drain hold.
 - `shared-runtime`: Resident code/data regions, CP boot loader copy, and shared runtime framework.
 
 Feature guides reference **VA (virtual addresses)**: for `CPAPP-B.BIN`, `file_offset = VA - 0x108000`; for `appFw.so` and `libmpr.so`, map via each ELF's `PT_LOAD` segments.
@@ -118,7 +118,7 @@ Feature guides reference **VA (virtual addresses)**: for `CPAPP-B.BIN`, `file_of
 - **Where is the Extended Format menu, how do I enable 5.8K, and how do I return to stock formats?**
   Set the mode dial to **Movie**, then go to `Menu → Shooting → Image Quality → Extended Format` or select directly from the **Main1** File Format tile. For **`5.8K>4K 1.2x` / `5.8K>HD 1.2x`**, switch the camera's **NTSC/PAL Selector** to **PAL (50p)** first. Selecting any stock **File Format** exits Extended Format immediately; switching to Photo, Direct Rec, or S&Q automatically isolates Extended Format and Log Shooting and restores them upon returning to Movie mode.
 - **Where do I put `.cube` files on the SD card, and what sizes are supported?**
-  Place standard **17³ or 33³ `.cube`** files in `/PRIVATE/SONY/PRO/LUT/` on your SD card, then import them via `Shooting → Image Quality → Manage User LUT` into `User1–User16`. Imported LUTs persist inside `/setting/lut` across card swaps, reboots, and battery changes.
+  Place standard **17³ or 33³ `.cube`** files in `/PRIVATE/SONY/PRO/LUT/` on your SD card, then import them via `Shooting → Image Quality → Manage User LUT` into `User1–User16`. Imported LUTs persist inside `/cert/lut` via the `/usr/data/lut -> /cert/lut` symlink across card swaps, reboots, and battery changes (when packaging locally, follow [AGENTS_EN.md](AGENTS_EN.md) to create and verify `data/lut -> /cert/lut` in `dev/nflasha15`).
 - **How do I revert to official Sony Ver. 6.02?**
   When building your full SD package locally, setting the header version to **`6.01`** while retaining the stock verifier allows you to later place unmodified Sony Ver. 6.02 `BODYDATA.DAT` on an SD card and update back via the camera menu (verify on your spare body first). If built as `6.03`, returning to `6.02` requires re-patching the verifier or restoring via Fastboot backup.
 - **Do NLEs open 3.5K Open Gate (`3456×2304`) footage natively?**

@@ -2,7 +2,7 @@
 
 Exercises:
   1. Zero-8K baseline integrity (stock 8K row untouched, zero UXC edits, zero extra .rela.dyn).
-  2. Custom LUT avail stubs (2/3/19), 11 .rela.dyn relocs, /setting/lut storage redirect (NEVER /cert/lut or /log/lut), 33 option-row gates,
+  2. Custom LUT avail stubs (2/3/19), 11 .rela.dyn relocs, storage redirect and shared UX layer name, 33 option-row gates,
      all 4 AP->CP LUT1 UIPC hooks, S-Log3 ISP 0x4056/0x402F/0x4010/0x4029/0x4063 sync & boot/wake Bulk4063Post replay.
   3. Zero-8K Extended Format (format=6) wire/MPR/S35/HUD/interlock/AV-CAM hooks in Unicorn:
      - 0xA6 (4K FULL), 0xA7 (3.5K 3:2), 0xA8 (HD 3.5K) wire tags + NTSC 60p / PAL 50p
@@ -303,7 +303,7 @@ def verify_av_cam_35k_unicorn(av_plan: dict) -> list[str]:
     return ['av_cam_35k_main_and_proxy_unicorn_verified']
 
 
-def verify_ap(ap_dir: Path, check_wires: bool = True) -> dict:
+def verify_ap(ap_dir: Path, check_wires: bool = True, *, lut_storage: str = 'setting') -> dict:
     meta = json.loads((ap_dir / 'manifest.json').read_text('utf-8'))
     raw = (ap_dir / 'lib/appFw.so').read_bytes()
     assert sha256(raw).hexdigest() == meta['files']['lib/appFw.so']['output_sha256']
@@ -538,9 +538,29 @@ def verify_ap(ap_dir: Path, check_wires: bool = True) -> dict:
     for limit in (2, 3, 19):
         va = int(lut['stubs'][f'avail_lt_{limit}'], 16)
         assert run64(va, 0) == 1 and run64(va, limit - 1) == 1 and run64(va, limit) == 0
-    assert bytes(mu.mem_read(0x4B95C6B, 13)) == b'/setting/lut\x00'
-    assert bytes(mu.mem_read(0x4B95C59, 17)) == b'/setting/lut/AAA\x00'
-    assert run64(0x313A8E8) == 0 and mkdir_calls == [('/setting/lut', '0o755'), ('/setting/lut/AAA', '0o755')]
+    # Run the original ADRP/ADD/BL and inspect the argument at ux::core::ID::genID.
+    assert raw[0x1869A84:0x1869AA4] == official_raw[0x1869A84:0x1869AA4]
+    run64(0x1869A84, stop=0x1716450)
+    assert mu.reg_read(UC_ARM64_REG_PC) == 0x1716450
+    assert mu.reg_read(UC_ARM64_REG_X0) == 0x4B95C67
+    name = bytes(mu.mem_read(0x4B95C67, 4))
+    assert name == b'AAA\x00', f'first UX layer name corrupted: {name!r}'
+    cases.append('lut_shared_ux_layer_AAA_verified')
+
+    root, aaa_va = {'setting': ('/setting/lut', 0x4B95C5A), 'cert': ('/cert/lut', 0x4B95C5D),
+                    'cert-link': ('/usr/data/lut', 0x4B95C59)}[lut_storage]
+    assert lut['storage']['dir'] == root and lut['storage']['aaa_dir'] == root + '/AAA'
+    assert int(lut['storage']['aaa_va'], 16) == aaa_va
+    assert bytes(mu.mem_read(0x4B95C6B, 14)) == root.encode().ljust(14, b'\x00')
+    assert bytes(mu.mem_read(0x4B95C59, 18)) == (root + '/AAA\x00').encode().rjust(18, b'\x00')
+    assert bytes(mu.mem_read(aaa_va, len(root) + 5)) == (root + '/AAA\x00').encode()
+    if lut_storage == 'cert-link':
+        assert raw[0x4B95C59:0x4B95C79] == official_raw[0x4B95C59:0x4B95C79]
+        assert raw[0x313A934:0x313A938] == official_raw[0x313A934:0x313A938]
+        assert lut['storage']['link_target'] == '/cert/lut'
+        root = '/cert/lut'
+        cases.append('lut_cert_link_stock_paths_verified')
+    assert run64(0x313A8E8) == 0 and mkdir_calls == [(root, '0o755'), (root + '/AAA', '0o755')]
     assert run64(0x313A938) == 0
     cases.append('lut_avail_stubs_and_storage_verified')
 
@@ -1267,9 +1287,10 @@ def verify_ap(ap_dir: Path, check_wires: bool = True) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--ap-dir', type=Path, default=ROOT / 'build/dev/ap-lut-dev')
+    parser.add_argument('--lut-storage', choices=('setting', 'cert', 'cert-link'), default='setting')
     parser.add_argument('--fast', action='store_true', help='Compatibility flag (all checks run in <2s)')
     args = parser.parse_args()
-    print(json.dumps(verify_ap(args.ap_dir.resolve(), check_wires=not args.fast), indent=2))
+    print(json.dumps(verify_ap(args.ap_dir.resolve(), check_wires=not args.fast, lut_storage=args.lut_storage), indent=2))
     return 0
 
 
