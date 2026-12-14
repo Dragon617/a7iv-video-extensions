@@ -2,13 +2,13 @@
 
 [简体中文](../bad-pixels.md) | English | [Back to README](../../README_EN.md)
 
-All five extended formats (**5.8Kto4K / 5.8KtoHD** on the `0x0882` frontend, plus **4K Full / 3.5K OG / 3.5K HD** on the `0x5002` frontend) use split left/right SplitEE imaging frontends. Because stock firmware lacks defect-table entries for both modes, this patch automatically reads **your camera's own factory and user-added calibration tables** and builds four hardware tables in real time—using **exact 1:1 local window cropping (`0x0882` 5.8K)** or **2×2 phase-preserving projection (`0x5002`)**.
+All five extended formats (**5.8K>4K / 5.8K>HD** on the `0x0882` frontend, plus **4K Full / 3.5K OG / 3.5K HD** on the `0x5002` frontend) use split left/right SplitEE imaging frontends. Because stock firmware lacks defect-table entries for both modes, this patch automatically reads **your camera's own factory and user-added calibration tables** and builds four hardware tables in real time—using **exact 1:1 local window cropping (`0x0882` 5.8K)** or **2×2 phase-preserving projection (`0x5002`)**.
 
 ## Shooter Notes
 
 - **Completely automatic**: No menu toggle or external defect file is required—it activates automatically whenever you select any extended format.
 - **Per-camera calibration**: Defect coordinates are unique to every sensor; the patch reads your body's native calibration catalog directly and never mixes tables across cameras.
-- **Covers all five formats**: Correction runs in the raw Bayer domain before scaling or cropping, so 5.8Kto4K, 5.8KtoHD, 4K Full, 3.5K OG, and 3.5K HD all benefit before output generation.
+- **Covers all five formats**: Correction runs in the raw Bayer domain before scaling or cropping, so 5.8K>4K, 5.8K>HD, 4K Full, 3.5K OG, and 3.5K HD all benefit before output generation.
 
 ## Dark-Frame Measurements
 
@@ -16,11 +16,11 @@ Measured on a spare test body with body cap on across decoded main recording cli
 
 | Main File | Frontend Mode | Decoded Frames | Key Metric | Over-Threshold Hot Pixels |
 | --- | --- | ---: | --- | ---: |
-| **5.8Kto4K** (3840×2160, 50p) | `0x0882` (1:1 crop) | 336 | All `1,566` calibrated defects in ROI **`<= 1.125 LSB`** 3×3 residual; zero center seam (`0.151`) & zero right-edge cast | **0** in overlap / right-only |
+| **5.8K>4K** (3840×2160, 50p) | `0x0882` (1:1 crop) | 336 | All `1,566` calibrated defects in ROI **`<= 1.125 LSB`** 3×3 residual; zero center seam (`0.151`) & zero right-edge cast | **0** in overlap / right-only |
 | **4K Full** (3840×2160, ISO 3200) | `0x5002` (2×2 project) | 270 | Max luma delta `2.92` (10-bit luma, threshold `> 8`) | **0** |
 | **3.5K HD** (1920×1080, ISO 3200) | `0x5002` (2×2 project) | 270 | Max luma delta `3.99` (10-bit luma, threshold `> 8`) | **0** |
 
-> Scope: Results reflect dark-frame clips on one test body where calibrated peaks across left, right, and overlap zones were eliminated. 3.5K OG and 5.8KtoHD share their respective frontend corrections; live cache refresh after running in-camera Pixel Mapping still awaits dedicated verification.
+> Scope: Results reflect dark-frame clips on one test body where calibrated peaks across left, right, and overlap zones were eliminated. 3.5K OG and 5.8K>HD share their respective frontend corrections; live cache refresh after running in-camera Pixel Mapping still awaits dedicated verification.
 
 ## Patch Locations & Implementation Details
 

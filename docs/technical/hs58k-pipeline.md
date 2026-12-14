@@ -2,7 +2,7 @@
 
 简体中文 | [English](en/hs58k-pipeline.md) | [技术索引](README.md)
 
-本文说明 **XAVC HS 5.8Kto4K** 与 **XAVC HS 5.8KtoHD**（PAL 50p）的核心代码架构：通过自定义开发的独立 **`0x0882` 模式前端**（`5760×3240` 16:9 读出，相对全画幅 `7008×3942` 裁切系数 **`7008/5760 ≈ 1.22×`**，保留 82.2% 视场；向 4K 做 `1.5×` 线性超采样、向 HD 做 `3.0×` 线性超采样）无缝衔接后级 SplitEE 图像管线、全屏相位对焦、原生 4K 焦点图、1:1 动态坏点映射与长录链路防护，同时完整保持原厂模式与 `0x5002` 三档扩展格式零回归。
+本文说明 **`XAVC HS 5.8K>4K 1.2x`** 与 **`XAVC S 5.8K>HD 1.2x`**（PAL 50p）的核心代码架构：通过自定义开发的独立 **`0x0882` 模式前端**（`5760×3240` 16:9 读出，相对全画幅 `7008×3942` 裁切系数 **`7008/5760 ≈ 1.22×`**，保留 82.2% 视场；向 4K 做 `1.5×` 线性超采样、向 HD 做 `3.0×` 线性超采样）无缝衔接后级 SplitEE 图像管线、全屏相位对焦、原生 4K 焦点图、1:1 动态坏点映射、跨模式缓存键防碰撞与长录链路防护，同时完整保持原厂模式与 `0x5002` 三档扩展格式零回归。
 
 ---
 
@@ -10,31 +10,31 @@
 
 ```mermaid
 flowchart TD
-    AP["AP: 零 UXC 扩展格式菜单 (ITEM_58K_4K=5597 / ITEM_58K_HD=5598, PAL 50p)"] --> WIRE["0x4000 尾字节令牌: 0xA9 (5.8Kto4K) / 0xAA (5.8KtoHD)"]
+    AP["AP: 零 UXC 扩展格式菜单 + Main1 瓷贴 (5597 / 5598, PAL 50p)"] --> WIRE["0x4000 尾字节令牌: 0xA9 (5.8K>4K) / 0xAA (5.8K>HD)"]
     WIRE --> CAT["CP 自定义 0x0882 模式目录: hs58k_catalog.c (保留原厂 0..29 项, 动态挂载第 30 项)"]
     CAT --> FRONT["自定义 0x0882 模式前端 (5760x3240 16:9 50p 高清读出)"]
-    FRONT --> SPLIT["SplitEE 左右双路接收 (left=448, 左/右对称拼合与重叠区对齐)"]
+    FRONT --> SPLIT["SplitEE 左右双路接收 (left=448, 缓存键混入 mode code 防 0x0882/0x5002 碰撞)"]
     DDX["0x0882 1:1 SplitEE DDX (hs4k_ddx.c, 私有索引 27/28, 零新增 ROM Hook)"] --> SPLIT
     ESD["0x3459BC 长录链路异常防护 (仅门控 0x0882)"] --> FRONT
     SPLIT --> AF["全屏相位对焦 + 0x9452C4 原生 4K 焦点图留白 ([3,2,74,41])"]
-    SPLIT --> RC["ISP 显影 + RC 5.8K 超采样缩放 -> 3840x2160 (HEVC) / 1920x1080 (XAVC S-I)"]
+    SPLIT --> RC["ISP 显影 + RC 5.8K 超采样缩放 -> 3840x2160 (HEVC) / 1920x1080 (XAVC S HD)"]
     RC --> LUT["原生 17^3 VFX MLUT (S-Log3 监看分流 / PPLUT 直出并发)"]
-    LUT --> OUT["Pin 0 主录 (HEVC / XAVC S-I All-Intra) + Pin 1..3 双屏/HDMI/代理预览"]
+    LUT --> OUT["Pin 0 主录 (HEVC / XAVC S HD) + Pin 1..3 双屏/HDMI/代理预览"]
 ```
 
 ---
 
-## 2. AP 侧双档扩展与编码容器复用（`src/ap/ap_ext_menu.c`）
+## 2. AP 侧双档扩展、Main1 瓷贴与编码容器复用（`src/ap/ap_ext_menu.c`）
 
-在开启 `K58_MENU`（`build_hs4k_ap.py --hs58k`）后，零 UXC「扩展格式」菜单（`menu = 1567`）由 4 行扩展至 **6 行**：
+在开启 `K58_MENU`（`build_hs4k_ap.py --hs58k`）后，零 UXC「扩展格式」菜单（`menu = 1567`）由 4 行扩展至 **6 行**，并支持 Main1 瓷贴（`0x18A5AFC`）与主标签 Screen 749（menu 34）自动合并：
 
-| 选项 ID | 菜单名称 | HUD 显示 | AP 底层格式 | `0x4000` 尾令牌 | 目标编码输出 |
-| --- | --- | --- | --- | --- | --- |
-| `5597` | `XAVC HS 5.8Kto4K` | `4K 5.8K` | `format = 6`（XAVC HS 4K） | `0xA9` | `3840×2160` 10-bit HEVC（PAL 50p） |
-| `5598` | `XAVC HS 5.8KtoHD` | `HD 5.8K` | `format = 10`（XAVC S-I HD） | `0xAA` | `1920×1080` H.264 All-Intra（PAL 50p） |
+| 选项 ID | 菜单名称 | Main1 瓷贴 | HUD 显示 | AP 底层格式 | `0x4000` 尾令牌 | 目标编码输出 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `5597` | `XAVC HS 5.8K>4K 1.2x` | `5.8K>4K 1.2x` | `4K 5.8K` | `format = 6`（XAVC HS 4K） | `0xA9` | `3840×2160` 10-bit HEVC（PAL 50p） |
+| `5598` | `XAVC S 5.8K>HD 1.2x` | `5.8K>HD 1.2x` | `HD 5.8K` | `format = 8`（XAVC S HD，原生图标模板 `0x4007970`） | `0xAA` | `1920×1080` H.264 Long-GOP（PAL 50p） |
 
-- **制式门控与隔离**：`ext_matches()` 严格限定 `sel ∈ {4, 5}` 仅在 PAL 制式（`ext_video_standard & 1`）与 50p 帧率下激活，并自动复用 `ext_is_movie_mode()`，在照片模式、直接录像（Direct Rec）与 S&Q 模式下彻底隔离。
-- **零容器/编解码器改动**：两档分别复用原厂 `format = 6`（HEVC 4K）与 `format = 10`（XAVC S-I HD），使 MP4 轨道、记录设置档位、机内回放与电脑剪辑软件 100% 原生兼容。
+- **制式门控与隔离**：`ext_matches()` 严格限定 `sel ∈ {4, 5}` 仅在 PAL 制式（`ext_video_standard & 1`）与 50p 帧率下激活，并自动复用 `ext_is_movie_mode()`，在照片模式、直接录像（Direct Rec）、S&Q 与延时摄影模式下彻底隔离。
+- **零容器/编解码器改动**：两档分别复用原厂 `format = 6`（XAVC HS 4K）与 `format = 8`（XAVC S HD，与 `3.5K>HD` 共用编码/码率及非 50p 帧率拦截链），使 MP4 轨道、记录设置档位、机内回放与电脑剪辑软件 100% 原生兼容。
 
 ---
 
@@ -56,3 +56,4 @@ flowchart TD
 2. **原生 4K 焦点图留白对齐（`0x9452C4`）**：仅当 `0x0882` 激活时，将焦点图绘制边界对齐至原生 4K 比例（`[3, 2, 74, 41]`，同时兼容防抖裁切态 `[4, 2, 72, 41]`），不影响 `0x0880` / `0x0821` 原厂路径。
 3. **零新增 ROM Hook 的 `0x0882` 1:1 SplitEE 坏点补偿（`hs4k_ddx.c`）**：复用既有的 `0x7D9EA6` / `0x7DDA94` / `0x7DA8B2` 三处 Hook，动态跟随左右 SplitEE 窗口按 1:1 局部坐标裁剪本机出厂与用户坏点表（私有索引 `27 / 28`，详见[SplitEE 坏点重投影专题](splitee-ddx-and-black-level.md)）。
 4. **长录链路异常防护（`0x3459BC`）**：在 `hs58k_hooks.S` 中新增仅门控 `0x0882` 的传输异常保护，防止长录过程中偶发计数异常触发停滞或自毁重启，同时对非 `0x0882` 原厂模式保持 100% 透传。
+5. **跨模式 SplitEE 预览缓存键隔离（`hs4k_pipeline.c`）**：`k60_preview_cache_key` 将模式码异或混入缓存键（`(u32)f ^ word(r + 0x20)`），确保 `0x0882`（5.8K）与 `0x5002`（3.5K 族）在共用同一私有 `family` 地址跨模式切换时不会触发 Receiver / IPL0 / IPL1 / IPL2 缓存碰撞。

@@ -35,7 +35,7 @@ def verify(ap, base):
         put(base+va, raw[off:off+size])
     for slot in ext['slots']:
         rom(int(slot['va'], 16), slot['bytes'])
-    for va, size in ((0x594df48,192),(0x4007870,128)):
+    for va, size in ((0x594df48,192),(0x4007870,384)):
         rom(va,size)
     state, stack, stop, req = base+0x8f60000, 0x70008000, base+0x9100000, base+0x9101000
     for p,n in ((state,4096),(stack-8192,16384),(stop,8192),
@@ -101,10 +101,12 @@ def verify(ap, base):
     for n in range(6):
         row=read(state+216+128*n,128)
         assert struct.unpack_from('<2I',row)==(5593+n,5593+n)
+        assert struct.unpack_from('<I',row,12)[0]==(0x02002a75 if n in (3,5) else 0x020024d5)
+        assert struct.unpack_from('<I',row,32)[0]==(0x02003a7f if n in (3,5) else 0x02003a78)
         assert struct.unpack_from('<I',row,52)[0]==n
         assert struct.unpack_from('<H',row,116)[0]==(4232+n-4 if n>=4 else 106 if n==3 else 4231)
     cases=0
-    for sel,fmt,rate_va in ((4,6,0x7feaf48),(5,10,0x7feafe8)):
+    for sel,fmt,rate_va in ((4,6,0x7feaf48),(5,8,0x7feaf98)):
         for pal,blocked,reject,reject_rate in ((0,0,False,False),(1,1,False,False),
                 (1,0,True,False),(1,0,False,True),(1,0,False,False)):
             word(0x8003548,pal); word(0x7feaed0,7); word(rate_va,4)
@@ -115,7 +117,7 @@ def verify(ap, base):
             assert selected()==((sel,sel) if ok else (0,0)),(sel,cfg,selected())
             if ok:
                 assert cfg['format']==fmt and cfg['rate']==1
-                assert ('stage_sihd' if sel==5 else 'stage_hs') in calls
+                assert ('stage_hd' if sel==5 else 'stage_hs') in calls
                 assert 'enqueue_fmt' in calls and 'enqueue_apsc' in calls
             elif not pal or blocked: assert 'request' not in calls
             cases+=1
@@ -139,10 +141,10 @@ def verify(ap, base):
     def cstr(p):
         b=read(p,32)
         return b[:b.index(0)].decode('ascii')
-    # HUD resolution label: 4K 5.8K (sel=4, fmt=6) and HD 5.8K (sel=5, fmt=10)
+    # HUD resolution label: 4K 5.8K (sel=4, fmt=6) and HD 5.8K (sel=5, fmt=8)
     fallback=base+0x9102000
     put(fallback,b'ORIG\0')
-    for sel,fmt,want in ((4,6,'4K 5.8K'),(5,10,'HD 5.8K'),(4,7,'ORIG'),(5,6,'ORIG')):
+    for sel,fmt,want in ((4,6,'4K 5.8K'),(5,8,'HD 5.8K'),(4,7,'ORIG'),(5,10,'ORIG'),(5,6,'ORIG')):
         word(0x7fe28d8,1); word(0x8002328,1); word(0x8002e68,7); word(0x7feaed0,fmt)
         put(state+8,struct.pack('<2I',sel,sel))
         cpu.reg_write(r.UC_ARM64_REG_X21,fallback)
@@ -152,14 +154,28 @@ def verify(ap, base):
         assert cstr(cpu.reg_read(r.UC_ARM64_REG_X3))==want,(sel,fmt,want)
         cases+=1
     # Menu restriction table: 4232/4233 PAL-gated callbacks + HS4K 24p (117) blocked under sel=4
+    # + XAVC S HD non-50p (131..135) blocked under sel=5
     assert run('ext_restriction',4232)==base+syms['ext_58k_hs_restr']
     assert run('ext_restriction',4233)==base+syms['ext_58k_hd_restr']
     word(0x7fe28d8,1); word(0x8002328,1); word(0x8002e68,7); put(state+8,struct.pack('<2I',4,4))
     assert run('ext_restriction',117)==base+syms['ext_always_blocked']
-    cases+=3
-    # Menu item strings: 0x0200FFF5/0x0200FFF6 -> "XAVC HS 5.8Kto4K" / "XAVC HS 5.8KtoHD"
+    put(state+8,struct.pack('<2I',5,5))
+    for idx in range(131,136):
+        assert run('ext_restriction',idx)==base+syms['ext_always_blocked']
+    cases+=8
+    # Menu item strings: 0x0200FFF2/FFF4/FFF5/FFF6 + Main1 2-line 0x0200FFFA..FFFE
     put(base+0x1714da0,bytes(4))
-    for sid,want in ((0x0200fff5,'XAVC HS 5.8Kto4K'),(0x0200fff6,'XAVC HS 5.8KtoHD')):
+    for sid,want in (
+        (0x0200fff2,'XAVC HS 3.5K>4K FF'),
+        (0x0200fff4,'XAVC S 3.5K>HD FF'),
+        (0x0200fff5,'XAVC HS 5.8K>4K 1.2x'),
+        (0x0200fff6,'XAVC S 5.8K>HD 1.2x'),
+        (0x0200fffa,'3.5K>4K\nFF'),
+        (0x0200fffb,'XAVC HS\n3.5K OG'),
+        (0x0200fffc,'3.5K>HD\nFF'),
+        (0x0200fffd,'5.8K>4K\n1.2x'),
+        (0x0200fffe,'5.8K>HD\n1.2x'),
+    ):
         cpu.reg_write(r.UC_ARM64_REG_X1,sid); cpu.reg_write(r.UC_ARM64_REG_SP,stack)
         cpu.emu_start(base+syms['ext_set_string'],base+0x1714da0,count=3000)
         assert cpu.reg_read(r.UC_ARM64_REG_PC)==base+0x1714da0

@@ -130,7 +130,7 @@ int main(int argc,char **argv) {
       code(0x50BBA00, ph[0].p_vaddr + ph[0].p_filesz); }
     code(0x17379B0,0x17379B4); code(0x1C15BF0,0x1C15C24); code(0x1C9F054,0x1C9F07C);
     code(0x594DF48,0x594E008); relocate(0x594DF48,0x594E008);
-    code(0x4007870,0x40078F0);
+    code(0x4007870,0x40079F0);
     code(0x510D408,0x5115838); relocate(0x510D408,0x5115838);
     pointer(0x59EA9A8,load_base+0x58F7A58);
     pointer(0x5A58C30,0);
@@ -200,6 +200,8 @@ int main(int argc,char **argv) {
         uint32_t *r=(void *)(rows+128*n);
         assert(r[0]==5593+n && r[1]==5593+n && r[13]==n && r[16]==0x3B98);
         assert(r[2]==(n?0x0200FFF1+n:0x0200871F));
+        assert(r[3]==(n==3?0x02002A75U:0x020024D5U));
+        assert(r[8]==(n==3?0x02003A7FU:0x02003A78U));
         for (unsigned c=0;c<20;++c)
             assert(*(uint16_t *)((char *)r+68+2*c)==(n?1:0));
         assert(*(uint16_t *)((char *)r+116)==(n==3?106:4231));

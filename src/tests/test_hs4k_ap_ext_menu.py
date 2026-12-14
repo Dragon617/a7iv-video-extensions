@@ -54,17 +54,21 @@ def instruction_hooks(raw, offset, base):
         assert cpu.reg_read(regs.UC_ARM64_REG_X30) == (base + hook + 4 if linked else before[30])
         return before
 
-    # 1. Text IDs (0x0200FFF1..0x0200FFF4)
+    # 1. Text IDs (0x0200FFF1..0x0200FFF4 + Main1 2-line 0x0200FFFA..0x0200FFFC)
     texts = {
         0x0200FFF1: b'\xee\x99\xa0Extended Format\0',
-        0x0200FFF2: b'XAVC HS 4K Full\0',
+        0x0200FFF2: b'XAVC HS 3.5K>4K FF\0',
         0x0200FFF3: b'XAVC HS 3.5K OG\0',
-        0x0200FFF4: b'XAVC S 3.5K HD\0',
+        0x0200FFF4: b'XAVC S 3.5K>HD FF\0',
+        0x0200FFFA: b'3.5K>4K\nFF\0',
+        0x0200FFFB: b'XAVC HS\n3.5K OG\0',
+        0x0200FFFC: b'3.5K>HD\nFF\0',
     }
     text_cases = 0
     for language, text_id in product((0, 24, 25, 26, 0xFFFFFFFF),
-            (0x0200FFF1, 0x0200FFF2, 0x0200FFF3, 0x0200FFF4, 0x0200871F,
-             0x0200A4C9, 0x0200FFF0, 0x0200FFF5, 0, 0xFFFFFFFF)):
+            (0x0200FFF1, 0x0200FFF2, 0x0200FFF3, 0x0200FFF4,
+             0x0200FFFA, 0x0200FFFB, 0x0200FFFC, 0x0200FFFD,
+             0x0200871F, 0x0200A4C9, 0x0200FFF0, 0x0200FFF5, 0, 0xFFFFFFFF)):
         write(base + 0x7FF05A0, struct.pack('<I', language))
         texts[0x0200FFF1] = b'\xee\x99\xa0' + {24: '擴展格式', 25: '扩展格式'}.get(language, 'Extended Format').encode() + b'\0'
         for high in (0, 0xDEADBEEF00000000):

@@ -6,29 +6,41 @@
 
 ---
 
-## 5.8K 超采样开发完成（2026-12-13）
+## 5.8K 缓存键碰撞修复、XAVC S 5.8K>HD 与 Main1 菜单融合（2026-12-14）
 
-基于 **Sony α7 IV（ILCE-7M4）官方固件 Ver. 6.02**，**已完成 5.8K/50p 超采样（`0x0882`，`5760×3240` → 4K/HD）核心代码开发并合入 `main` 主分支**，同步开放完整源码、全分类补丁 JSON 与 5.8K 功能说明，并全面清理预构建 `BODYDATA.DAT` 固件包内容，统一采用智能体辅助本地构建流程。
+在 5.8K/50p 完成版基础上，合并四项关键修复与界面体验升级，并同步最新编译且全套离线回归通过的补丁 JSON 与源码：
 
-### 本次核心更新
+### 本次修复与更新
 
-1. **新增 5.8K 超采样两档扩展格式与 `0x0882` 1:1 SplitEE 动态坏点补偿（PAL 50p）**：
-   - **`XAVC HS 5.8Kto4K`**（HUD `4K 5.8K`，HEVC 10-bit `3840×2160`，由 `5760×3240` 超采样）；
-   - **`XAVC HS 5.8KtoHD`**（HUD `HD 5.8K`，XAVC S-I HD All-Intra `1920×1080`，由 `5760×3240` 超采样）；
-   - 独立 `0x0882` 模式目录动态挂载（不改动原厂 0..29 项）、全屏相位检测自动对焦、原生 4K 焦点图边界留白对齐（`0x9452C4`）、`0x0882` 专用长录链路异常防护（`0x3459BC`）；
-   - **零新增 ROM Hook 补齐 `0x0882` 1:1 SplitEE 动态坏点映射（`0x4B3236EB`）**：复用既有 `0x7D9EA6` / `0x7DDA94` / `0x7DA8B2` Hook，动态跟随左右 SplitEE 窗口执行 1:1 局部裁剪（私有索引 `27/28`、`attr=0, rm=1`、零 scratch 分配、常驻堆约 `6.9 KB`）。实机暗场 336 帧 HEVC 10-bit 实拍验证：ROI 内全部 `1,566` 个出厂+用户标定坏点 3×3 残差均 **`<= 1.125 LSB`**，重叠区与右独享区 `0` 超阈亮点，零中缝（`0.151`）与零右缘色偏；CP 预算 `.text = 6916/7712 (89.7%)`、`.stream = 13672/15344 (89.1%)`，通过严格预算审计。
-2. **同步开放 5.8K 完整源码与离线回归测试**：
-   - 在 [src/cp/](src/cp/) 新增 `hs58k_catalog.c/.h`、`hs58k_hooks.S`、`hs58k50_geometry.py`，并在 [src/tests/](src/tests/) 同步 5.8K 定向离线回归测试套件。
-3. **清理预构建 DAT 包并统一智能体本地构建工作流**：
-   - 清理全部预打包 `BODYDATA.DAT` 资产与说明，仅保留 `patch/apply.py` 离线重建 + `AGENTS.md` 智能体辅助本地构建与部署方式。
+1. **修复 `0x0882` / `0x5002` SplitEE 预览缓存键碰撞（CP `0x4B3236EC`）**：
+   - `hs4k_pipeline.c` 中的 `k60_preview_cache_key` 此前仅返回私有 `family` 指针，在 5.8K（`0x0882`）与 3.5K 族（`0x5002`）共用同一槽位跨模式切换时可能触发 Receiver / IPL0 / IPL1 / IPL2 SplitEE 缓存键碰撞；现改为混入模式码（`(u32)f ^ word(r + 0x20)`），零额外段容量开销并新增 4 路径离线回归验证通过。
+2. **修复并切换 `5.8K>HD` 为原生 `XAVC S HD`（`format = 8`）**：
+   - 将 `0xAA` 档位由早期 `XAVC S-I HD`（`format = 10`）切换为与 `3.5K>HD` 一致的原生 `XAVC S HD`（`format = 8`）H.264 Long-GOP 编码/码率后端，复用原生 XAVC S HD 菜单图标（`0x4007970`）与非 50p 帧率拦截链，实机验收通过并释放扩展代码槽空间。
+3. **新增 Main1 扩展格式瓷贴与主标签 Screen 749 自动合并**：
+   - 在电影模式主界面（Main1）渲染当前激活的扩展格式两行瓷贴（`0x18A5AFC`），并在从「主」标签打开文件格式列表（Screen 749 / menu 34）时自动合并显示全部 5 档扩展格式；同时严格保持拍摄菜单、我的菜单、照片、S&Q、延时摄影与直接录像（Direct Rec）原生隔离。
+4. **统一扩展格式菜单与 Main1 简明文案**：
+   - 将扩展格式列表与 Main1 瓷贴中的 `->` 统一调整为 `>` 风格：`XAVC HS 3.5K>4K FF`、`XAVC HS 3.5K OG`、`XAVC S 3.5K>HD FF`、`XAVC HS 5.8K>4K 1.2x`、`XAVC S 5.8K>HD 1.2x`；同步补齐 CP/AP 全套回归测试（Unicorn + 双 ASLR QEMU + `--strict-budget` 全部通过）。
 
 ### 核心组件校验信息（已全分类，0 未归类项，`patch/apply.py` 逐字节验证通过）
 
 | 差分清单 | 输出组件 | 输出 SHA-256 | 差分项数 |
 | --- | --- | --- | ---: |
-| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `8a62c9c8db22bec2d0bf963f0d5a5b8f17d51c6b0459f524d71985819bca3e8b` | `1254` |
-| [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `400462a62c65bb85d18a02230a801acf4d786748dae6e4e607eeef7a2300b5d8` | `841` |
+| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `2658199212270e04487a9a95d9344281b0743ca5a17525b5d4cb2ab46f6d4fbd` | `1253` |
+| [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `f6b3db1511b517b62c2842b25094b1fce4a0e814f05ff86768e4c27ad8124ca7` | `869` |
 | [patch/libmpr.so.json](patch/libmpr.so.json) | `libmpr.so` | `9d59305aaae7dfb3b741f12abf562890e9081c82f5cbd938318110fdf6fa2dc3` | `161` |
+
+---
+
+## 5.8K 超采样开发完成（2026-12-13）
+
+基于 **Sony α7 IV（ILCE-7M4）官方固件 Ver. 6.02**，**已完成 5.8K/50p 超采样（`0x0882`，`5760×3240` → 4K/HD）核心代码开发并合入 `main` 主分支**，同步开放完整源码、全分类补丁 JSON 与 5.8K 功能说明，并全面清理预构建 `BODYDATA.DAT` 固件包内容，统一采用智能体辅助本地构建流程。
+
+- 独立 `0x0882` 模式目录动态挂载（不改动原厂 0..29 项）、全屏相位检测自动对焦、原生 4K 焦点图边界留白对齐（`0x9452C4`）、`0x0882` 专用长录链路异常防护（`0x3459BC`）；
+- **零新增 ROM Hook 补齐 `0x0882` 1:1 SplitEE 动态坏点映射（`0x4B3236EB`）**：复用既有 `0x7D9EA6` / `0x7DDA94` / `0x7DA8B2` Hook，动态跟随左右 SplitEE 窗口执行 1:1 局部裁剪（私有索引 `27/28`、`attr=0, rm=1`、零 scratch 分配、常驻堆约 `6.9 KB`）。实机暗场 336 帧 HEVC 10-bit 实拍验证：ROI 内全部 `1,566` 个出厂+用户标定坏点 3×3 残差均 **`<= 1.125 LSB`**，重叠区与右独享区 `0` 超阈亮点，零中缝（`0.151`）与零右缘色偏。
+- **历史组件 SHA-256（2026-12-13）**：
+  - `CPAPP-B.BIN`：`8a62c9c8db22bec2d0bf963f0d5a5b8f17d51c6b0459f524d71985819bca3e8b`
+  - `appFw.so`：`400462a62c65bb85d18a02230a801acf4d786748dae6e4e607eeef7a2300b5d8`
+  - `libmpr.so`：`9d59305aaae7dfb3b741f12abf562890e9081c82f5cbd938318110fdf6fa2dc3`
 
 ---
 

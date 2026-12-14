@@ -3,7 +3,7 @@
   "file": "CPAPP-B.BIN",
   "size": 16236816,
   "source_sha256": "7b9b137d696e5972d20db7f9119076172ed8e0730805d7f0b4c31b87689e2c2b",
-  "target_sha256": "8a62c9c8db22bec2d0bf963f0d5a5b8f17d51c6b0459f524d71985819bca3e8b",
+  "target_sha256": "2658199212270e04487a9a95d9344281b0743ca5a17525b5d4cb2ab46f6d4fbd",
   "patches": [
     {
       "offset": "0x3ee",
@@ -3632,7 +3632,7 @@
     },
     {
       "offset": "0xf40f53",
-      "hex": "bf084456014853344beb36324bfc43560130232de9f04f4b439db005461646099110330a93c318049301230499bff35b8f51e8",
+      "hex": "bf084456014853344bec36324bfc43560130232de9f04f4b439db005461646099110330a93c318049301230499bff35b8f51e8",
       "feature": "shared-runtime"
     },
     {
@@ -4367,12 +4367,7 @@
     },
     {
       "offset": "0xf41a90",
-      "hex": "70b506460c46fef73fff0546a8b141f2cc112046fef7b8fa78b12268084b9a4203d02268b4339a4207d1d4f8443104f5d5649c4201d1284670bd306afce7",
-      "feature": "shared-runtime"
-    },
-    {
-      "offset": "0xf41acf",
-      "hex": "bf8427bf",
+      "hex": "70b506460c46fef73fff0546b0b141f2cc112046fef7b8fa80b12268084b9a4203d02268b4339a4208d1d4f8443104f5d5649c4202d1306a684070bd306afce78427bf",
       "feature": "shared-runtime"
     },
     {

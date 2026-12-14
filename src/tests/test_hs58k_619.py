@@ -38,7 +38,7 @@ import inject_ddx_5002 as ddx_codec
 CP_DIR = ROOT / 'build/dev/cp-hs58k'
 OUT_DIR = ROOT / 'build/analysis/hs58k-final'
 BASE = 0x108000
-EXPECTED_BUILD = '0x4b3236eb'
+EXPECTED_BUILD = '0x4b3236ec'
 EXPECTED_TUNE = (420, 3428, 0, 448, 1, 783, 1630, 0x000c2503)
 EXPECTED_ZAF_SHA = '17cd8685ac37440e36f8232661155453a19af353d9b40ebab0f10403eafb3921'
 
@@ -298,6 +298,9 @@ def run_full_suite(cp_dir: Path = CP_DIR):
     # 5. Real 0x0882 1:1 SplitEE DDX verification (actual 0x7D9EA6 hook, real idx0 tables)
     ddx_report = verify_0882_ddx(cp_dir)
 
+    # 6. SplitEE preview cache key distinctness (0x0882 vs 0x5002 across Receiver/IPL0/IPL1/IPL2)
+    cache_key_report = verify_preview_cache_key_distinct(cp_dir)
+
     if has_rx1:
         # RXE5v001 zero-extra-MMIO ring check
         uc.mem_write(0x1567c00, bytes(512))
@@ -329,6 +332,7 @@ def run_full_suite(cp_dir: Path = CP_DIR):
         'arfocus_0880_neg': {k: fm_0880[k] for k in ('src_144', 'dst2_136', 'dst_152')},
         'slvsec_esd_guard': {'0x0882': ev_882, '0x0821_neg': ev_821},
         'ddx_0882': ddx_report,
+        'preview_cache_key': cache_key_report,
     }
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     (OUT_DIR / 'verification_final.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf8')
@@ -530,6 +534,67 @@ def verify_0882_ddx(cp_dir: Path) -> dict:
         'native_dma_calls': len(dma_calls),
         'inval_states_after_clear': [s0_state, s1_state],
     }
+
+
+def verify_preview_cache_key_distinct(cp_dir: Path) -> dict:
+    """Verify 0x0882 and 0x5002 emit distinct SplitEE cache keys across all 4 hardware hook sites."""
+    mu, _, _, syms = load_cp_uc(cp_dir)
+    mu.mem_map(0x02100000, 0x00800000)
+    stop, sp = 0x0207F000, 0x02060000
+    state_va, fam_va = 0x02680000, 0x02680000 + 76
+    owner, ctl = 0x143F724, 0x1237B24
+    req_va = owner + 0x4BC
+
+    def put(addr, *vals):
+        mu.mem_write(addr, struct.pack('<' + 'I' * len(vals), *vals))
+
+    def get(addr):
+        return struct.unpack('<I', mu.mem_read(addr, 4))[0]
+
+    mu.mem_write(state_va, bytes(44888))
+    put(syms['k60_stream_bound'], state_va)
+    put(state_va + 24076, 1)            # s->slots[0].ready = 1
+    put(fam_va, 0x46355031)             # K60_FAMILY_READY
+    put(owner, 0x00D34CB4, 1)           # live slot 0 sentinel
+    put(ctl, 0x00BF2784)                # SplitEE parent vtable
+    put(ctl + 0x144, ctl + 0x6A8)
+
+    def run_key_hook(hook_va: int, resume_va: int, mode: int, store_off: int) -> int:
+        req = bytearray(348)
+        struct.pack_into('<I', req, 0x20, mode)
+        put(owner + 0x4B8, mode)
+        mu.mem_write(req_va, bytes(req))
+        if mode in (0x0882, 0x5002):
+            mu.mem_write(fam_va + 608, bytes(req))
+        put(ctl + store_off, 0xDEADBEEF)
+        mu.reg_write(arm.UC_ARM_REG_R4, ctl)
+        mu.reg_write(arm.UC_ARM_REG_R5, req_va)
+        mu.reg_write(arm.UC_ARM_REG_SP, sp)
+        mu.reg_write(arm.UC_ARM_REG_LR, stop | 1)
+        mu.emu_start(hook_va | 1, resume_va, count=100000)
+        assert mu.reg_read(arm.UC_ARM_REG_PC) == resume_va
+        assert mu.reg_read(arm.UC_ARM_REG_SP) == sp
+        return get(ctl + store_off)
+
+    sites = (
+        ('receiver', 0x2411B8, 0x2411BE, 0xE8),
+        ('ipl0',     0x2412B8, 0x2412BE, 0xDC),
+        ('ipl1',     0x2415FC, 0x241602, 0xE0),
+        ('ipl2',     0x241934, 0x24193A, 0xE4),
+    )
+    out = {}
+    for name, hook_va, resume_va, off in sites:
+        k_882 = run_key_hook(hook_va, resume_va, 0x0882, off)
+        k_5002 = run_key_hook(hook_va, resume_va, 0x5002, off)
+        k_880 = run_key_hook(hook_va, resume_va, 0x0880, off)
+        assert k_882 == (fam_va ^ 0x0882), (name, hex(k_882), hex(fam_va ^ 0x0882))
+        assert k_5002 == (fam_va ^ 0x5002), (name, hex(k_5002), hex(fam_va ^ 0x5002))
+        assert k_882 != k_5002, (name, 'cache key collision!', hex(k_882))
+        assert k_882 not in (0xFFFFFFFF, 0x0882, 0x5002, 0x0880, 0x0821)
+        assert k_5002 not in (0xFFFFFFFF, 0x0882, 0x5002, 0x0880, 0x0821)
+        assert k_880 == 0x0880, (name, hex(k_880))
+        out[name] = {'0x0882': hex(k_882), '0x5002': hex(k_5002), '0x0880_neg': hex(k_880)}
+    return out
 
 
 if __name__ == '__main__':

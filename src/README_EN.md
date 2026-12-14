@@ -4,7 +4,7 @@
 
 This directory publishes the complete AP/CP extension source code (**with 5.8K oversampled 4K/HD 50p completed and merged into `main`**), build scripts, and offline regression tests for community review, reproduction, and further research.
 
-> **Scope**: Covers all stable `main`-branch features (XAVC HS 5.8Kto4K / 5.8KtoHD / 4K Full / 3.5K OG / 3.5K HD, SplitEE bad-pixel re-projection, native 17³ VFX MLUT, Breathing Compensation L2 rect reconfig fix, Photo/Direct-Rec isolation, and S-Log3 tail-frame drain protection). **No proprietary Sony firmware binaries are included.**
+> **Scope**: Covers all stable `main`-branch features (XAVC HS 5.8K>4K / 5.8K>HD / 4K Full / 3.5K OG / 3.5K HD, SplitEE bad-pixel re-projection, native 17³ VFX MLUT, Breathing Compensation L2 rect reconfig fix, Photo/Direct-Rec isolation, and S-Log3 tail-frame drain protection). **No proprietary Sony firmware binaries are included.**
 
 ---
 

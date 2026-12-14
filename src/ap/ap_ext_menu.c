@@ -28,11 +28,7 @@ typedef uint64_t u64;
 #define DISP __attribute__((section(".text.ext_display"), noinline))
 #define CB   __attribute__((section(".text.ext_callbacks"), noinline))
 #define WIRE __attribute__((section(".text.ext_wire"), noinline))
-#ifdef K58_MENU
 #define CONFIRM INIT
-#else
-#define CONFIRM CB
-#endif
 
 enum {
     RAW_PAGE  = 1589,
@@ -67,7 +63,7 @@ _Static_assert(__builtin_offsetof(State, selected) == 8 &&
                "State layout / BSS capacity");
 
 extern State ext_state H; /* 0x8F60000 */
-extern const u64 ext_page_template[24] H, ext_row_template[16] H;
+extern const u64 ext_page_template[24] H, ext_row_template[48] H;
 extern unsigned char ext_pages[], ext_items[], ext_parents[], ext_raw_ui[],
     ext_ui_raw[], ext_indices[], ext_inverse[] H;
 extern unsigned char ext_layout0[], ext_layout1[], ext_layout2[], ext_layout3[] H;
@@ -79,6 +75,8 @@ extern u32 ext_direct_rec H;         /* 0x7FE28D8: 0=Direct Rec ON (from Photo),
 extern u32 ext_still_movie_switch H; /* 0x8002328: 0=Still dial, 1=Movie/S&Q dial */
 extern u32 ext_video_standard H;     /* 0x8003548 */
 extern u32 ext_lang_value H;       /* 0x7FF05A0 */
+extern const volatile u32 ext_menu_tab_idx H;   /* 0x7FE6258 (sub_28F0EC8) */
+extern const u32 ext_menu_tab_types[8] H;       /* 0x7E59878 (layout1 + 8074*4: 1=Main, 2=Shooting) */
 extern u64 ext_mpr_got_slot H;     /* 0x5A58C30 (SetMovieRecParam GOT) */
 extern unsigned char ext_service[] H; /* 0x7FC7C20 */
 
@@ -93,12 +91,15 @@ extern void ext_insert_index(void *, const void *, const void *) H;
 extern void ext_insert_inverse(void *, const void *, const void *) H;
 extern u32  ext_native_format(void) H;        /* 0x1C34968 */
 extern u32  ext_native_hs4k_rate(void) H;     /* 0x1C360E0 */
-#ifdef K58_MENU
-extern u32 ext_native_sihd_rate(void) H, ext_native_sihd_item_restr(void) H;
-extern void ext_stage_sihd_rate(u32) H;
-extern const volatile u32 ext_sihd_rate_value H;
-#endif
 extern u32  ext_native_shd_rate(void) H;      /* 0x1C361D0 */
+extern u32  ext_native_list_items(u32, u32 *, u32) H; /* 0x1C157A4 */
+extern u32  ext_native_list_count(u32) H;     /* 0x1C159E4 */
+extern u32  ext_native_selected_item(u32) H;  /* 0x1C153F8 */
+extern const float *ext_wgt_local_pos(void *) H; /* 0x1715190 */
+extern float ext_wgt_width(void *) H;         /* 0x1717EC0 */
+extern void ext_main1_swipe(void *, u32, u32 *) H; /* 0x18A5A88 */
+extern void ext_str_init(void *) H;           /* 0x18C3B34 */
+extern void ext_str_draw(void *) H;           /* 0x18C4788 */
 extern u32  ext_native_page_restr(void) H;    /* 0x1C83604 */
 extern u32  ext_native_item_restr(void) H;    /* 0x1C8378C (format=6) */
 extern u32  ext_native_shd_item_restr(void) H;/* 0x1C8371C (format=8) */
@@ -252,7 +253,7 @@ INIT static u32 ext_is_movie_mode(void) {
 
 static inline __attribute__((always_inline)) u32 ext_base_format(u32 sel) {
 #ifdef K58_MENU
-    if (sel == 5U) return 10U; /* Native S-I HD: keep encoder/muxer All-Intra. */
+    if (sel == 5U) return 8U; /* Native XAVC S HD: same backend pipeline as 3.5K HD. */
 #endif
     return sel == 3U ? 8U : 6U;
 }
@@ -261,7 +262,7 @@ static inline __attribute__((always_inline)) u32 ext_matches(u32 sel, u32 fmt) {
 #ifdef K58_MENU
     if (sel >= 4U && sel <= 5U)
         return (ext_video_standard & 1U) && fmt == ext_base_format(sel) &&
-               (sel == 5U ? ext_sihd_rate_value : ext_hs_rate_value) == 1U;
+               (sel == 5U ? ext_hd_rate_value : ext_hs_rate_value) == 1U;
 #endif
     return sel >= 1U && sel <= 3U && fmt == ext_base_format(sel) &&
            (sel == 3U ? ext_hd_rate_value : ext_hs_rate_value) == (ext_video_standard & 1U);
@@ -334,19 +335,16 @@ WIRE u32 ext_58k_hs_restr(void) {
     return !(ext_video_standard & 1U) || ext_native_item_restr();
 }
 WIRE u32 ext_58k_hd_restr(void) {
-    return !(ext_video_standard & 1U) || ext_native_sihd_item_restr();
+    return !(ext_video_standard & 1U) || ext_native_shd_item_restr();
 }
-static inline __attribute__((always_inline)) u32 ext_read_rate(u32 sel) {
-    if (sel == 5U) return ext_native_sihd_rate();
-    return sel == 3U ? ext_native_shd_rate() : ext_native_hs4k_rate();
-}
+#define ext_read_rate(sel) (((sel) == 3U || (sel) == 5U) ? ext_native_shd_rate() : ext_native_hs4k_rate())
 #else
 #define ext_read_rate(sel) ((sel) == 3U ? ext_native_shd_rate() : ext_native_hs4k_rate())
 #endif
 CB u32 ext_screen_749(void) { return 749U; }
 CB void ext_stage(u32 value) { (void)value; }
 
-CB u32 ext_get(void) {
+INIT u32 ext_get(void) {
     if (!ext_is_movie_mode()) return 0U;
     u32 fmt = ext_native_format();
     u32 sel = ext_state.selected;
@@ -389,10 +387,10 @@ CONFIRM void ext_confirm(u32 item) {
     u32 old_rate = ext_read_rate(n);
     if (old_rate != target_rate) {
 #ifdef K58_MENU
-        if (n == 5U) ext_stage_sihd_rate(target_rate);
-        else
-#endif
+        if (n == 3U || n == 5U) ext_stage_hd_rate(target_rate);
+#else
         if (n == 3U) ext_stage_hd_rate(target_rate);
+#endif
         else ext_stage_hs_rate(target_rate);
         ext_request_rate(&object, target_rate);
     }
@@ -412,7 +410,7 @@ rejected:
 }
 
 /* Called when user confirms ANY stock File Format (including XAVC HS 4K = 6 or XAVC S HD = 8). */
-CB void ext_file_format_confirm(void *svc, u32 fmt) {
+INIT void ext_file_format_confirm(void *svc, u32 fmt) {
     u32 was_ext = ext_state.selected;
     u32 old_fmt = ext_native_format();
     if (ext_state.selected || ext_state.preference) {
@@ -424,6 +422,82 @@ CB void ext_file_format_confirm(void *svc, u32 fmt) {
     ext_request(svc, fmt);
     if (was_ext && old_fmt == fmt && ext_is_movie_mode())
         ext_resync_cp(1U);
+}
+
+/* ---------- Screen 749 merged File Format list & Main1 tile display ---------- */
+/* Only merge Extended Format into Screen 749 (menu 34) when opened from the Main
+ * tab (主 -> 主1/主2, tab_type == 1), leaving 拍摄 -> 影像质量/记录 -> 文件格式
+ * (tab_type == 2) and My Menu (tab_type == 0) strictly native. */
+CB static u32 ext_is_main_tab_movie34(u32 menu) {
+    u32 tab = ext_menu_tab_idx;
+    return menu == 34U && ext_state.ready &&
+           tab < 8U && ext_menu_tab_types[tab] == 1U &&
+           ext_is_movie_mode();
+}
+
+CB u32 ext_list_items_merged(u32 menu, u32 *out, u32 max) {
+    u32 n = ext_native_list_items(menu, out, max);
+    if (out && ext_is_main_tab_movie34(menu)) {
+        for (u32 k = 1U; k < ROW_COUNT && n < max; ++k)
+            out[n++] = ITEM_OFF + k;
+    }
+    return n;
+}
+
+CB u32 ext_list_count_merged(u32 menu) {
+    u32 n = ext_native_list_count(menu);
+    if (ext_is_main_tab_movie34(menu))
+        n += ROW_COUNT - 1U;
+    return n;
+}
+
+CB u32 ext_list_selected_item(u32 menu) {
+    if (ext_is_main_tab_movie34(menu)) {
+        u32 sel = ext_selected_active();
+        if (sel) return ITEM_OFF + sel;
+    }
+    return ext_native_selected_item(menu);
+}
+
+/* Borrow view_list_shooting_setting's timelapse-only view_string (a1+157800,
+ * param=*(a1+1184)) to render active Extended Format on Main1 slot 13.
+ * Strictly gated by ext_active_movie(): Photo, S&Q, Timelapse & Direct-Rec untouched. */
+CB u32 ext_main1_draw_ext_tile(unsigned char *a1, const u32 *rect, u32 page, u32 slot) {
+    u32 sel = ext_active_movie();
+    if (!sel) return 0U;
+    unsigned char *v5 = a1 + 157800U;
+    unsigned char *param = *(unsigned char **)(a1 + 1184U);
+    u32 box[4];
+    if (a1[227160U]) {
+        const float *pos = ext_wgt_local_pos(v5);
+        box[0] = (u32)(int)pos[0];
+        box[1] = *(const u32 *)(param + 28U);
+        box[2] = (u32)(int)ext_wgt_width(v5);
+        box[3] = *(const u32 *)(param + 36U);
+        ext_main1_swipe(a1, slot & 0xFFU, box);
+    } else {
+        u32 idx = 20U * (page & 0xFFU) + (slot & 0xFFU);
+        box[0] = rect[0]; box[1] = rect[1]; box[2] = rect[2]; box[3] = rect[3];
+        param[44U] = 1U;
+        *(u32 *)(param + 48U) = 0x0200FFF9U + sel;
+        *(u64 *)(param + 56U) = 0ULL;
+        *(u32 *)(param + 68U) = (*(const u32 *)(a1 + 520U) == 2U) ? 0x0207A00DU : 0x0207A01AU;
+        *(u32 *)(param + 72U) = 0x0207A000U;
+        *(u32 *)(param + 76U) = 0x02066026U;
+        *(u32 *)(param + 80U) = 1U;
+        *(u32 *)(param + 84U) = 0U;
+        param[853U] = a1[568U + idx];
+        *(u32 *)(param + 856U) = 1U;
+        *(u32 *)(param + 860U) = 0U;
+        *(u32 *)(param + 864U) = 0U;
+    }
+    *(u32 *)(param + 24U) = box[0];
+    *(u32 *)(param + 28U) = box[1];
+    *(u32 *)(param + 32U) = box[2];
+    *(u32 *)(param + 36U) = box[3];
+    ext_str_init(v5);
+    ext_str_draw(v5);
+    return 1U;
 }
 
 /* ---------- MPR / CP Wire helpers ---------- */
@@ -469,7 +543,11 @@ __asm__(".section .text.ext_callbacks,\"ax\"\n"
         "sub w1,w0,131\ncmp w1,4\nb.hi 2f\n"
         "adrp x1,ext_exposure_mode\nldr w1,[x1,:lo12:ext_exposure_mode]\n"
         "cmp w1,15\nb.eq 5f\nsub w1,w1,5\ncmp w1,4\nb.hi 2f\n"
-        "5: adrp x1,ext_state\nldr w1,[x1,:lo12:ext_state+8]\ncmp w1,3\nb.ne 2f\n"
+        "5: adrp x1,ext_state\nldr w1,[x1,:lo12:ext_state+8]\n"
+#ifdef K58_MENU
+        "cmp w1,5\nb.eq 6f\n"
+#endif
+        "cmp w1,3\nb.ne 2f\n"
         "b 6f\n"
         "4: adrp x1,ext_exposure_mode\nldr w1,[x1,:lo12:ext_exposure_mode]\n"
         "cmp w1,15\nb.eq 3f\nsub w1,w1,5\ncmp w1,4\nb.hi 2f\n"
@@ -486,38 +564,45 @@ __asm__(".section .text.ext_callbacks,\"ax\"\n"
         "2: b ext_native_restriction\n"
         "1: adrp x0,ext_native_item_restr\nadd x0,x0,:lo12:ext_native_item_restr\nret\n"
 
-        /* 0x18C4C38: PIC menu title & Extended Format options (clobbers only x1/x2). */
-        ".section .text.ext_init,\"ax\"\n"
+        /* 0x18C4C38: PIC menu title, Extended Format options & Main1 2-line tiles (clobbers only x1/x2). */
+        ".section .text.ext_callbacks,\"ax\"\n"
         ".global ext_set_string\n.hidden ext_set_string\next_set_string:\n"
-        "mov w2,0xfff1\nmovk w2,0x0200,lsl 16\ncmp w1,w2\nb.eq 1f\n"
-        "add w2,w2,1\ncmp w1,w2\nb.eq 2f\n"
-        "add w2,w2,1\ncmp w1,w2\nb.eq 3f\n"
-        "add w2,w2,1\ncmp w1,w2\nb.eq 4f\n"
+        "mov w2,0xfff1\nmovk w2,0x0200,lsl 16\nsub w2,w1,w2\ncbz w2,1f\n"
 #ifdef K58_MENU
-        "add w2,w2,1\ncmp w1,w2\nb.eq 7f\n"
-        "add w2,w2,1\ncmp w1,w2\nb.eq 8f\n"
+        "cmp w2,5\nb.ls 3f\nsub w2,w2,9\ncmp w2,4\nb.hi 0f\nadd w2,w2,6\n"
+#else
+        "cmp w2,3\nb.ls 3f\nsub w2,w2,9\ncmp w2,2\nb.hi 0f\nadd w2,w2,4\n"
 #endif
-        "b ext_native_set_id\n"
+        "3: adr x1,.Lstr_tbl\nldrb w2,[x1,x2]\nadd x1,x1,x2\nb ext_native_set_text\n"
+        "0: b ext_native_set_id\n"
         "1: adrp x2,ext_lang_value\nldr w2,[x2,:lo12:ext_lang_value]\n"
         "cmp w2,25\nb.eq 5f\ncmp w2,24\nb.eq 6f\n"
         "adr x1,.Lext_title\nb ext_native_set_text\n"
         "5: adr x1,.Lext_title_sc\nb ext_native_set_text\n"
         "6: adr x1,.Lext_title_tc\nb ext_native_set_text\n"
-        "2: adr x1,.Lext_full\nb ext_native_set_text\n"
-        "3: adr x1,.Lext_og\nb ext_native_set_text\n"
-        "4: adr x1,.Lext_fhd\nb ext_native_set_text\n"
+        ".Lstr_tbl: .byte 0,.Lext_full-.Lstr_tbl,.Lext_og-.Lstr_tbl,.Lext_fhd-.Lstr_tbl"
 #ifdef K58_MENU
-        "7: adr x1,.Lext_58k4k\nb ext_native_set_text\n"
-        "8: adr x1,.Lext_58khd\nb ext_native_set_text\n"
-        ".Lext_58k4k: .asciz \"XAVC HS 5.8Kto4K\"\n"
-        ".Lext_58khd: .asciz \"XAVC HS 5.8KtoHD\"\n"
+        ",.Lext_58k4k-.Lstr_tbl,.Lext_58khd-.Lstr_tbl"
 #endif
+        ",.Lm1_full-.Lstr_tbl,.Lm1_og-.Lstr_tbl,.Lm1_fhd-.Lstr_tbl"
+#ifdef K58_MENU
+        ",.Lm1_58k4k-.Lstr_tbl,.Lm1_58khd-.Lstr_tbl\n"
+        ".Lext_58k4k: .asciz \"XAVC HS 5.8K>4K 1.2x\"\n"
+        ".Lext_58khd: .asciz \"XAVC S 5.8K>HD 1.2x\"\n"
+        ".Lm1_58k4k: .asciz \"5.8K>4K\\n1.2x\"\n"
+        ".Lm1_58khd: .asciz \"5.8K>HD\\n1.2x\"\n"
+#else
+        "\n"
+#endif
+        ".Lext_full: .asciz \"XAVC HS 3.5K>4K FF\"\n"
+        ".Lext_og: .asciz \"XAVC HS 3.5K OG\"\n"
+        ".Lext_fhd: .asciz \"XAVC S 3.5K>HD FF\"\n"
+        ".Lm1_full: .asciz \"3.5K>4K\\nFF\"\n"
+        ".Lm1_og: .asciz \"XAVC HS\\n3.5K OG\"\n"
+        ".Lm1_fhd: .asciz \"3.5K>HD\\nFF\"\n"
         ".Lext_title: .byte 0xee,0x99,0xa0\n.asciz \"Extended Format\"\n"
         ".Lext_title_sc: .byte 0xee,0x99,0xa0\n.asciz \"扩展格式\"\n"
         ".Lext_title_tc: .byte 0xee,0x99,0xa0\n.asciz \"擴展格式\"\n"
-        ".Lext_full: .asciz \"XAVC HS 4K Full\"\n"
-        ".Lext_og: .asciz \"XAVC HS 3.5K OG\"\n"
-        ".Lext_fhd: .asciz \"XAVC S 3.5K HD\"\n"
         ".balign 4\n"
         ".section .text.ext_callbacks,\"ax\"\n"
 
@@ -540,8 +625,7 @@ __asm__(".section .text.ext_callbacks,\"ax\"\n"
         "adrp x3,ext_state\nadd x3,x3,:lo12:ext_state\n"
         "ldr w1,[x3,8]\ncbnz w1,2f\nldr w1,[x3,12]\ncbz w1,1f\n"
 #ifdef K58_MENU
-        "2: cmp w1,5\nb.ne 3f\nmov w1,10\nb 4f\n"
-        "3: cmp w1,3\nmov w2,8\nmov w1,6\ncsel w1,w2,w1,eq\n4:\n"
+        "2: cmp w1,5\nb.eq 3f\ncmp w1,3\n3: mov w2,8\nmov w1,6\ncsel w1,w2,w1,eq\n"
 #else
         "2: cmp w1,3\nmov w2,8\nmov w1,6\ncsel w1,w2,w1,eq\n"
 #endif
@@ -570,7 +654,7 @@ __asm__(".section .text.ext_callbacks,\"ax\"\n"
         "6: adr x3,.Lhud_full\nret\n"
         "7: adr x3,.Lhud_og\n9: ret\n"
 #ifdef K58_MENU
-        "11: adrp x3,ext_format_value\nldr w3,[x3,:lo12:ext_format_value]\ncmp w3,10\nb.ne 10b\n"
+        "11: adrp x3,ext_format_value\nldr w3,[x3,:lo12:ext_format_value]\ncmp w3,8\nb.ne 10b\n"
         "adr x3,.Lhud_58hd\nret\n"
         "12: adr x3,.Lhud_58uhd\nret\n"
         ".Lhud_58hd: .asciz \"HD 5.8K\"\n"
@@ -586,12 +670,27 @@ __asm__(".section .text.ext_callbacks,\"ax\"\n"
         "stp x29,x30,[sp,-16]!\nbl ext_load_sidecar\nmov x0,x19\n"
         "ldp x29,x30,[sp],16\nret\n"
 
-        /* 0x2221878: screen 749 presenter default focus = row 0 (widget 9). */
+        /* 0x2221878: screen 749 presenter merged list + default focus = row 0 (widget 9). */
         ".global ext_list_populate\n.hidden ext_list_populate\next_list_populate:\n"
-        "stp x29,x30,[sp,-16]!\nbl ext_native_list_items\ncbz w0,8f\n"
+        "stp x29,x30,[sp,-16]!\nbl ext_list_items_merged\ncbz w0,8f\n"
         "ldr x1,[x19,0x30]\nldr w2,[x1,0x40]\ncmp w2,0x35\nb.ne 8f\n"
         "ldr x1,[x1,0x48]\nadd x1,x1,0xd,lsl 12\nmov w2,9\nstr w2,[x1,0xf38]\n"
         "8: ldp x29,x30,[sp],16\nret\n"
+
+        /* 0x18A5AFC: Main1/Main2 icon tile draw; intercept File Format (0x02003A78/3A7F)
+         * when an Extended Format is active in Movie mode. */
+        ".section .text.ext_display,\"ax\"\n"
+        ".global ext_main1_icon_tile\n.hidden ext_main1_icon_tile\next_main1_icon_tile:\n"
+        "and w4,w2,0xff\nmov w5,20\nand w6,w3,0xff\nmadd w4,w4,w5,w6\n"
+        "add x5,x0,0x300\nldr w5,[x5,w4,uxtw 2]\n"
+        "mov w6,0x3a78\nmovk w6,0x0200,lsl 16\ncmp w5,w6\nb.eq 1f\n"
+        "mov w6,0x3a7f\nmovk w6,0x0200,lsl 16\ncmp w5,w6\nb.ne 2f\n"
+        "1: stp x29,x30,[sp,-48]!\nstp x0,x1,[sp,16]\nstp x2,x3,[sp,32]\n"
+        "bl ext_main1_draw_ext_tile\nmov w4,w0\n"
+        "ldp x2,x3,[sp,32]\nldp x0,x1,[sp,16]\nldp x29,x30,[sp],48\n"
+        "cbnz w4,3f\n"
+        "2: stp x29,x30,[sp,-0x70]!\nb ext_native_main1_icon_continue\n"
+        "3: ret\n"
 
         /* 0x222122C: screen 749 controller cursor sync & OK focused-item fallback. */
         ".global ext_ctrl_select\n.hidden ext_ctrl_select\next_ctrl_select:\n"
@@ -601,6 +700,7 @@ __asm__(".section .text.ext_callbacks,\"ax\"\n"
         "10: ldr x2,[x2]\ncbnz x2,9b\nmov x2,x3\n"
         "11: ldr w1,[x2,8]\nb ext_native_set_cursor\n"
         "12: ret\n"
+        ".section .text.ext_callbacks,\"ax\"\n"
 
         /* ---------- Assembly glue (wire/S35/MPR section at PT_LOAD[0] tail) ---------- */
         ".section .text.ext_wire,\"ax\"\n"
@@ -708,7 +808,12 @@ INIT u64 ext_init(void) {
     volatile u64 page[2], rows[2 * ROW_COUNT];
     for (u32 i = 0; i < 24; ++i) ext_state.page[i] = ext_page_template[i];
     for (u32 n = 0; n < ROW_COUNT; ++n) {
-        for (u32 i = 0; i < 16; ++i) ext_state.rows[n][i] = ext_row_template[i];
+        const u64 *tpl = (n == 3U
+#ifdef K58_MENU
+                          || n == 5U
+#endif
+                         ) ? (ext_row_template + 32) : ext_row_template;
+        for (u32 i = 0; i < 16; ++i) ext_state.rows[n][i] = tpl[i];
         u32 *r = (u32 *)ext_state.rows[n];
         r[0] = r[1] = ITEM_OFF + n;
         r[2] = n ? (0x0200FFF1U + n) : ARROW_ID;

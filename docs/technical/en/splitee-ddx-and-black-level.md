@@ -13,7 +13,7 @@ flowchart TD
     CAL["Per-Body Calibration Objects: Factory 0x012762A4 + User 0x01278394 (idx0: 7032x4688)"] --> MODE{"Active SplitEE Mode?"}
     MODE -- "0x5002 (4K Full / 3.5K OG / HD)" --> PHASE["2x2 Phase-Preserving Projection: phase(p) = (p // 4) * 2 + (p & 1) -> Index 25 / 26"]
     PHASE --> SORT["Non-Recursive In-Place Heapsort O(1) Stack -> Merge 4-Pixel Masks"]
-    MODE -- "0x0882 (5.8Kto4K / 5.8KtoHD)" --> CROP["Exact 1:1 Local Crop (x - w->x, y - w->y): Left [448,702,3176,3256] Idx 27 / Right [2968,702,3264,3256] Idx 28"]
+    MODE -- "0x0882 (5.8K>4K / 5.8K>HD)" --> CROP["Exact 1:1 Local Crop (x - w->x, y - w->y): Left [448,702,3176,3256] Idx 27 / Right [2968,702,3264,3256] Idx 28"]
     CROP --> MONO["w->x % 4 == 0 Preserves Monotonic Order (Zero Scratch, attr=0, rm=1)"]
     SORT --> PAD["8 B Align + 0x3FFEFFE0 Sentinel + 16 B DMA Align"]
     MONO --> PAD

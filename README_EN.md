@@ -5,7 +5,7 @@
 > [!WARNING]
 > **Do NOT flash this firmware onto a production camera.** Never install it on any body used for client shoots, commercial delivery, live streaming, or mission-critical work. Use only on a spare test camera whose permanent loss you can accept. Flashing experimental firmware carries risks of boot loops, permanent bricking, recording failure, or footage loss. Read the full [Safety Notice & Disclaimer](#safety-notice--disclaimer) below.
 
-Video feature extensions for the **Sony α7 IV (ILCE-7M4, based on official firmware Ver. 6.02)**. **5.8K oversampled 4K/HD 50p core development is now complete and merged into `main`**, supporting five extended recording formats (**5.8Kto4K / 5.8KtoHD / 4K Full / 3.5K OG / 3.5K HD**), extended-format bad-pixel mapping, and native custom 3D-LUT support.
+Video feature extensions for the **Sony α7 IV (ILCE-7M4, based on official firmware Ver. 6.02)**. **5.8K oversampled 4K/HD 50p core development is now complete and merged into `main`**, supporting five extended recording formats (**`5.8K>4K 1.2x` / `5.8K>HD 1.2x` / `3.5K>4K FF` / `3.5K OG` / `3.5K>HD FF`**), Main1 extended-format tile and Main-tab quick selection, extended-format bad-pixel mapping, and native custom 3D-LUT support.
 
 **This repository does NOT redistribute any prebuilt `BODYDATA.DAT` firmware binaries—it publishes only classified JSON diffs, open-source code, and technical documentation.** Users extract their own official Sony Ver. 6.02 firmware, rebuild the patched components locally with zero-dependency [patch/apply.py](patch/apply.py), and follow [AGENTS_EN.md](AGENTS_EN.md) with an AI agent to assist backup, local full SD packaging, and safe flashing.
 
@@ -15,8 +15,8 @@ Video feature extensions for the **Sony α7 IV (ILCE-7M4, based on official firm
 
 | Feature | Shooting Experience & Output | Shooter Guide & Patch Details |
 | --- | --- | --- |
-| **Extended Format Menu** | Adds a dedicated **Extended Format** submenu (5 profiles) in Movie mode with cold-boot persistence; selecting any stock format exits automatically; isolated in Photo / Direct Rec / S&Q modes | [Selection, Switching & Boot Restore](features/en/extended-format.md) |
-| **XAVC HS 5.8K Oversampled** | **Completed**: Uses an independent `0x0882` (`5760×3240`, **`~1.22×` crop** vs. stock `1.5×` S35) pipeline to oversample **3840×2160 HEVC (`5.8Kto4K`)** and **1920×1080 All-Intra (`5.8KtoHD`)** in PAL 50p with full-screen AF, native 4K Focus Map margins, **1:1 SplitEE bad-pixel mapping**, and long-rec link guard | [5.8K Oversampled Guide](features/en/5k8-oversampled.md) |
+| **Extended Format Menu & Main1 UI** | Adds a dedicated **Extended Format** submenu (5 profiles), a live Main1 overview tile, and merged Main-tab File Format selection with cold-boot persistence; strictly isolated in Photo / Direct Rec / S&Q / Timelapse | [Selection, Switching & Boot Restore](features/en/extended-format.md) |
+| **XAVC 5.8K Oversampled** | **Completed**: Uses an independent `0x0882` (`5760×3240`, **`~1.22×` crop** vs. stock `1.5×` S35) pipeline to oversample **3840×2160 HEVC (`XAVC HS 5.8K>4K 1.2x`)** and **1920×1080 H.264 (`XAVC S 5.8K>HD 1.2x`)** in PAL 50p with full-screen AF, native 4K Focus Map margins, **1:1 SplitEE bad-pixel mapping**, cross-mode cache-key isolation, and long-rec link guard | [5.8K Oversampled Guide](features/en/5k8-oversampled.md) |
 | **XAVC HS 4K Full** | Records **3840×2160 (16:9, HEVC)** via `0x5002` in PAL 50p / NTSC 59.94p; supports Breathing Compensation and custom 3D-LUTs | [4K Recording & Validation Scope](features/en/4k-full.md) |
 | **XAVC HS 3.5K OG** | **3456×2304 (3:2, HEVC)** Open Gate recording with 3:2 LCD/EVF live view, native 3:2 in-camera playback, synced XML metadata, 65×31 full-height Focus Map, and rear LCD touch-tracking frame | [Open Gate Shooting, Framing & Playback](features/en/open-gate.md) |
 | **XAVC S 3.5K HD** | Downscales the 3.5K readout path to **1920×1080 (16:9, H.264)** in 50p / 59.94p with three standard recording settings | [HD Direct Delivery](features/en/3k5-hd.md) |
@@ -92,9 +92,9 @@ The script verifies all inputs, applies the diffs, and checks every output SHA-2
 
 | Diff File | Output Component | Output SHA-256 | Diff Runs |
 | --- | --- | --- | ---: |
-| [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `400462a62c65bb85d18a02230a801acf4d786748dae6e4e607eeef7a2300b5d8` | `841` |
+| [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `f6b3db1511b517b62c2842b25094b1fce4a0e814f05ff86768e4c27ad8124ca7` | `869` |
 | [patch/libmpr.so.json](patch/libmpr.so.json) | `libmpr.so` | `9d59305aaae7dfb3b741f12abf562890e9081c82f5cbd938318110fdf6fa2dc3` | `161` |
-| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `8a62c9c8db22bec2d0bf963f0d5a5b8f17d51c6b0459f524d71985819bca3e8b` | `1254` |
+| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `2658199212270e04487a9a95d9344281b0743ca5a17525b5d4cb2ab46f6d4fbd` | `1253` |
 
 ### Inspecting Patch Locations
 
@@ -116,7 +116,7 @@ Feature guides reference **VA (virtual addresses)**: for `CPAPP-B.BIN`, `file_of
 - **Why are prebuilt `BODYDATA.DAT` packages no longer hosted here?**
   To keep the repository strictly transparent and binary-free, only JSON diffs (`patch/`), source code (`src/`), and documentation are published. Use an AI agent with [AGENTS_EN.md](AGENTS_EN.md) to rebuild and package locally from your own official Sony Ver. 6.02 download.
 - **Where is the Extended Format menu, how do I enable 5.8K, and how do I return to stock formats?**
-  Set the mode dial to **Movie**, then go to `Menu → Shooting → Image Quality → Extended Format`. For **5.8Kto4K / 5.8KtoHD**, switch the camera's **NTSC/PAL Selector** to **PAL (50p)** first. Selecting any stock **File Format** exits Extended Format immediately; switching to Photo, Direct Rec, or S&Q automatically isolates Extended Format and Log Shooting and restores them upon returning to Movie mode.
+  Set the mode dial to **Movie**, then go to `Menu → Shooting → Image Quality → Extended Format` or select directly from the **Main1** File Format tile. For **`5.8K>4K 1.2x` / `5.8K>HD 1.2x`**, switch the camera's **NTSC/PAL Selector** to **PAL (50p)** first. Selecting any stock **File Format** exits Extended Format immediately; switching to Photo, Direct Rec, or S&Q automatically isolates Extended Format and Log Shooting and restores them upon returning to Movie mode.
 - **Where do I put `.cube` files on the SD card, and what sizes are supported?**
   Place standard **17³ or 33³ `.cube`** files in `/PRIVATE/SONY/PRO/LUT/` on your SD card, then import them via `Shooting → Image Quality → Manage User LUT` into `User1–User16`. Imported LUTs persist inside `/setting/lut` across card swaps, reboots, and battery changes.
 - **How do I revert to official Sony Ver. 6.02?**

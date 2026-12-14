@@ -6,29 +6,41 @@
 
 ---
 
-## 5.8K Oversampled 4K/HD 50p Completed (2026-12-13)
+## 5.8K Cache-Key Collision Fix, XAVC S 5.8K>HD & Main1 Menu Integration (2026-12-14)
 
-Targets **Sony α7 IV (ILCE-7M4) official firmware Ver. 6.02**. **Core 5.8K/50p oversampled (`0x0882`, `5760×3240` → 4K/HD) development is complete and merged into `main`**, accompanied by open source code, classified JSON diffs, 5.8K feature documentation, and complete removal of prebuilt `BODYDATA.DAT` distribution in favor of the AI-agent-assisted local build workflow.
+Merged four key stability fixes and UI upgrades on top of the 5.8K/50p build, with rebuilt and fully regression-verified JSON diffs and source code:
 
-### Key Updates
+### Fixes & Improvements
 
-1. **Added 5.8K Oversampled Extended Profiles & `0x0882` 1:1 SplitEE Bad-Pixel Mapping (PAL 50p)**:
-   - **`XAVC HS 5.8Kto4K`** (HUD `4K 5.8K`, 10-bit HEVC `3840×2160` oversampled from `5760×3240`);
-   - **`XAVC HS 5.8KtoHD`** (HUD `HD 5.8K`, XAVC S-I HD All-Intra `1920×1080` oversampled from `5760×3240`);
-   - Independent row-30 `0x0882` catalog attachment (preserving stock entries 0..29), full-screen phase-detect AF, native 4K Focus Map margins (`0x9452C4`), and `0x0882`-scoped long-recording link exception guard (`0x3459BC`);
-   - **Zero-New-ROM-Hook `0x0882` 1:1 SplitEE Bad-Pixel Mapping (`0x4B3236EB`)**: Reuses existing `0x7D9EA6` / `0x7DDA94` / `0x7DA8B2` hooks to dynamically crop per-body factory and user tables 1:1 onto the SplitEE left/right windows (private indices `27/28`, `attr=0, rm=1`, zero scratch allocation, ~`6.9 KB` heap). Verified on a 336-frame 10-bit HEVC dark clip: all `1,566` calibrated defects within the ROI measured **`<= 1.125 LSB`** 3×3 residual, `0` over-threshold defects in overlap/right-only zones, zero center seam (`0.151`), and zero right-edge color cast. CP budgets: `.text = 6916/7712 (89.7%)`, `.stream = 13672/15344 (89.1%)`, strict budget audit passing.
-2. **Published Complete 5.8K Source & Offline Regression Tests**:
-   - Added `hs58k_catalog.c/.h`, `hs58k_hooks.S`, and `hs58k50_geometry.py` under [src/cp/](src/cp/) plus targeted 5.8K offline regression suites under [src/tests/](src/tests/).
-3. **Removed Prebuilt DAT Packages & Unified AI-Assisted Local Build**:
-   - Removed all prebuilt `BODYDATA.DAT` release tables and instructions; standardized on local `patch/apply.py` rebuild + [AGENTS_EN.md](AGENTS_EN.md) AI-agent-assisted packaging.
+1. **Fixed `0x0882` / `0x5002` SplitEE Preview Cache-Key Collision (CP `0x4B3236EC`)**:
+   - `k60_preview_cache_key` in `hs4k_pipeline.c` previously returned only the private `family` pointer, risking Receiver / IPL0 / IPL1 / IPL2 SplitEE cache collisions when switching between `0x0882` (5.8K) and `0x5002` (3.5K Full/OG/HD). It now mixes in the mode code (`(u32)f ^ word(r + 0x20)`) with zero extra section footprint and full 4-path offline regression coverage.
+2. **Switched `5.8K>HD` (`0xAA`) to Native `XAVC S HD` (`format = 8`)**:
+   - Migrated the 5.8K→HD profile from `XAVC S-I HD` (`format = 10`) to stock `XAVC S HD` (`format = 8`) H.264 Long-GOP, reusing the same codec/bitrate backend, native XAVC S HD row icons (`0x4007970`), and non-50p frame-rate restriction hooks as `3.5K>HD` (verified on camera).
+3. **Added Main1 Extended Format Tile & Main-Tab Screen 749 Merge**:
+   - Renders the active extended format as a 2-line tile on the Main1 shooting overview (`0x18A5AFC`) and automatically merges all 5 extended formats into Screen 749 (menu 34) when opened from the Main tab, while keeping Shooting menu, My Menu, Photo, S&Q, Timelapse, and Direct Rec strictly native.
+4. **Unified Concise `>` Menu & Main1 Labels**:
+   - Standardized labels to `XAVC HS 3.5K>4K FF`, `XAVC HS 3.5K OG`, `XAVC S 3.5K>HD FF`, `XAVC HS 5.8K>4K 1.2x`, and `XAVC S 5.8K>HD 1.2x` with full CP/AP Unicorn, dual-ASLR QEMU, and `--strict-budget` regression verification.
 
 ### Core Component Checksums (Fully Classified, 0 Unclassified, Verified via `patch/apply.py`)
 
 | Diff Manifest | Output Component | Output SHA-256 | Diff Runs |
 | --- | --- | --- | ---: |
-| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `8a62c9c8db22bec2d0bf963f0d5a5b8f17d51c6b0459f524d71985819bca3e8b` | `1254` |
-| [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `400462a62c65bb85d18a02230a801acf4d786748dae6e4e607eeef7a2300b5d8` | `841` |
+| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `2658199212270e04487a9a95d9344281b0743ca5a17525b5d4cb2ab46f6d4fbd` | `1253` |
+| [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `f6b3db1511b517b62c2842b25094b1fce4a0e814f05ff86768e4c27ad8124ca7` | `869` |
 | [patch/libmpr.so.json](patch/libmpr.so.json) | `libmpr.so` | `9d59305aaae7dfb3b741f12abf562890e9081c82f5cbd938318110fdf6fa2dc3` | `161` |
+
+---
+
+## 5.8K Oversampled 4K/HD 50p Completed (2026-12-13)
+
+Targets **Sony α7 IV (ILCE-7M4) official firmware Ver. 6.02**. **Core 5.8K/50p oversampled (`0x0882`, `5760×3240` → 4K/HD) development completed and merged into `main`**, accompanied by open source code, classified JSON diffs, 5.8K feature documentation, and complete removal of prebuilt `BODYDATA.DAT` distribution in favor of the AI-agent-assisted local build workflow.
+
+- Independent row-30 `0x0882` catalog attachment (preserving stock entries 0..29), full-screen phase-detect AF, native 4K Focus Map margins (`0x9452C4`), and `0x0882`-scoped long-recording link exception guard (`0x3459BC`);
+- **Zero-New-ROM-Hook `0x0882` 1:1 SplitEE Bad-Pixel Mapping (`0x4B3236EB`)**: Reuses existing `0x7D9EA6` / `0x7DDA94` / `0x7DA8B2` hooks to dynamically crop per-body factory and user tables 1:1 onto the SplitEE left/right windows (private indices `27/28`, `attr=0, rm=1`, zero scratch allocation, ~`6.9 KB` heap). Verified on a 336-frame 10-bit HEVC dark clip: all `1,566` calibrated defects within ROI measured **`<= 1.125 LSB`** 3×3 residual, `0` over-threshold defects in overlap/right-only zones, zero center seam (`0.151`), and zero right-edge color cast.
+- **Historical Component SHA-256 (2026-12-13)**:
+  - `CPAPP-B.BIN`: `8a62c9c8db22bec2d0bf963f0d5a5b8f17d51c6b0459f524d71985819bca3e8b`
+  - `appFw.so`: `400462a62c65bb85d18a02230a801acf4d786748dae6e4e607eeef7a2300b5d8`
+  - `libmpr.so`: `9d59305aaae7dfb3b741f12abf562890e9081c82f5cbd938318110fdf6fa2dc3`
 
 ---
 
