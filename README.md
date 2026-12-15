@@ -196,3 +196,24 @@ python tools/ssh_maintain_version_sig.py --host <CAMERA_IP> --user service apply
 ## 开源协议
 
 本仓库中的源代码、重建脚本、JSON 补丁清单与文档采用 **[Apache License 2.0](LICENSE)** 开源发布。本协议不授予使用项目或贡献者名义进行商业背书的权利，亦不涵盖 Sony 官方固件原件（相关版权归原权利人所有）。
+
+---
+
+## 赞助开发 / 请我喝杯咖啡
+
+本项目的所有逆向成果、补丁清单、源码与构建文档均**完全免费开源**。如果你喜欢 **A7 IV Video Extensions**，或者这些扩展功能（全画幅 4K60、5.8K 超采样、3.5K Open Gate、原生自定义 3D-LUT 与安卓 USB 工具箱等）在你的创作或折腾中帮到了你，欢迎请作者喝杯咖啡，支持后续的真机测试、固件逆向与持续维护。
+
+> 赞助完全自愿，不影响本仓库任何开源内容的使用，亦不构成任何形式的付费服务、代刷或商业担保。感谢每一份认可与鼓励！
+
+<table>
+  <tr>
+    <td align="center">
+      <img src="assets/sponsor-wechat.jpg" alt="微信赞赏收款码" width="220" /><br />
+      <b>微信支付（WeChat Pay）</b>
+    </td>
+    <td align="center">
+      <img src="assets/sponsor-alipay.jpg" alt="支付宝收款码" width="220" /><br />
+      <b>支付宝（Alipay）</b>
+    </td>
+  </tr>
+</table>

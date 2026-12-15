@@ -196,3 +196,24 @@ Thanks to the authors and contributors of the following open projects whose rese
 ## License
 
 The source code, rebuild script, JSON patch manifests, and documentation in this repository are licensed under the **[Apache License 2.0](LICENSE)**. This license does not grant permission to use project or contributor names for endorsement, and does not cover original Sony firmware binaries (which remain the property of their respective copyright holders).
+
+---
+
+## Support & Sponsor / Buy Me a Coffee
+
+All reverse-engineering notes, JSON patch manifests, source code, and build documentation in this repository are **completely free and open-source**. If **A7 IV Video Extensions** (Full-Frame 4K60, 5.8K oversampling, 3.5K Open Gate, native custom 3D-LUTs, Android USB toolbox, etc.) has been helpful to your workflow or research, feel free to buy the author a coffee to support ongoing firmware analysis, hardware testing, and maintenance.
+
+> Sponsorship is entirely voluntary, does not gate any open-source feature, and does not constitute paid flashing, remote recovery, or commercial warranty services. Thank you for your support!
+
+<table>
+  <tr>
+    <td align="center">
+      <img src="assets/sponsor-wechat.jpg" alt="WeChat Pay QR Code" width="220" /><br />
+      <b>WeChat Pay（微信支付）</b>
+    </td>
+    <td align="center">
+      <img src="assets/sponsor-alipay.jpg" alt="Alipay QR Code" width="220" /><br />
+      <b>Alipay（支付宝）</b>
+    </td>
+  </tr>
+</table>
