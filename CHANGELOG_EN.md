@@ -6,6 +6,16 @@
 
 ---
 
+## Native Android USB-C OTG Toolbox & `v0.1-release` Pre-Release (2026-12-15)
+
+Published the native Android USB-C OTG toolbox source code ([tools/a7iv_android_tool/](tools/a7iv_android_tool/README_EN.md)) alongside the signed R8-shrunk pre-release APK `A7IV-USB-Tool-v0.1-release.apk` under GitHub Release [`v0.1-release`](https://github.com/xcsilent/a7iv-video-extensions/releases/tag/v0.1-release):
+
+- **Core Features**: No Android root and no camera Fastboot required—supports high-speed SD / USB partition backup, atomic `/setting/updater/dat4` report version editing, and `/dev/cnflasha1` updater verifier & custom RSA-2048 signing public key patching/restore with diff-window commits, automatic rollback, and full-partition SHA-256 verification.
+- **References & Credits**: USB communication, Senser/Jiritsu handshake, and updater patching logic were built with reference to [Erlla/sony-a7m4-custom-firmware](https://github.com/Erlla/sony-a7m4-custom-firmware) and [ArcaneLantern/a7iv-open-gate-test](https://github.com/ArcaneLantern/a7iv-open-gate-test).
+- **Pre-Release Artifact**: `A7IV-USB-Tool-v0.1-release.apk` (`1,791,117` bytes, SHA-256: `8c38ba279f708076f62322557993b5cbcef526a67c5c379e93c69f1d941d4b29`).
+
+---
+
 ## LUT Custom Key Unlocks + Opt-In SSH & One-Command Signing/Version Maintenance Tool (2026-12-14)
 
 Synced the latest `main` branch updates and added opt-in SSH guidance with the one-command SSH maintenance tool:

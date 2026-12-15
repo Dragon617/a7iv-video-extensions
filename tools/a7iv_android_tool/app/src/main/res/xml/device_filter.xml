@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sony ILCE-7M4 Mass Storage (054C:0DA5 = 1356:3493) -->
+    <usb-device vendor-id="1356" product-id="3493" />
+    <!-- Sony Service / Senser Mode (054C:0336 = 1356:822) -->
+    <usb-device vendor-id="1356" product-id="822" />
+    <!-- Legacy Sony Service PID (054C:02A9 = 1356:681) -->
+    <usb-device vendor-id="1356" product-id="681" />
+</resources>

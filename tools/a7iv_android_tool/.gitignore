@@ -1,0 +1,9 @@
+.gradle/
+build/
+app/build/
+app/.cxx/
+worker/build/
+app/src/main/assets/libJit_template.so
+*.apk
+*.jks
+*.keystore

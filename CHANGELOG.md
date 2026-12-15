@@ -6,6 +6,16 @@
 
 ---
 
+## 新增 Android USB-C OTG 工具箱与 `v0.1-release` 预发布（2026-12-15）
+
+公开原生 Android USB-C OTG 工具箱源码（[tools/a7iv_android_tool/](tools/a7iv_android_tool/README.md)），并同步上传已签名 R8 精简预发布包 `A7IV-USB-Tool-v0.1-release.apk` 至 GitHub Release [`v0.1-release`](https://github.com/xcsilent/a7iv-video-extensions/releases/tag/v0.1-release)：
+
+- **核心功能**：免手机 Root、免相机进 Fastboot，支持分区高速直写 SD 卡 / USB 流式备份、`/setting/updater/dat4` 固件版本号原子修改、`/dev/cnflasha1` 更新器校验器与自定义 RSA-2048 签名公钥修改及还原（含差异窗口提交、遇错自动逆序回滚与全分区 SHA-256 核验）。
+- **参考与致谢**：USB 通信、Senser/Jiritsu 握手及更新器补丁逻辑参考了 [Erlla/sony-a7m4-custom-firmware](https://github.com/Erlla/sony-a7m4-custom-firmware) 与 [ArcaneLantern/a7iv-open-gate-test](https://github.com/ArcaneLantern/a7iv-open-gate-test) 仓库构建。
+- **预发布产物校验**：`A7IV-USB-Tool-v0.1-release.apk`（`1,791,117` B，SHA-256：`8c38ba279f708076f62322557993b5cbcef526a67c5c379e93c69f1d941d4b29`）。
+
+---
+
 ## LUT 自定键快捷解锁 + 可选开放 SSH 与一键修改签名/版本号工具（2026-12-14）
 
 同步最新 `main` 主干改动，并新增可选开放 SSH 与 SSH 一键维护工具链：

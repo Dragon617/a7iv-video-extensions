@@ -48,7 +48,7 @@ a7iv-video-extensions/
 ├── features/                      # Shooter-facing feature guides (with en/ translations)
 ├── docs/technical/                # Developer code-level docs & architecture diagrams (with en/)
 ├── src/                           # Stable main-branch source code (AP/CP incl. 5.8K, builders, tests)
-├── tools/                         # Opt-in SSH builder (build_optional_ssh.py / ssh_boot_hook.S) & one-command SSH signing/version tool (ssh_maintain_version_sig.py)
+├── tools/                         # Opt-in SSH builder, one-command SSH maintenance tool & native Android USB-C OTG toolbox (a7iv_android_tool/)
 └── patch/                         # Zero-dependency apply.py, classified main JSON diffs & optional-ssh/ JSON diffs
 ```
 
@@ -139,6 +139,15 @@ python tools/ssh_maintain_version_sig.py --host <CAMERA_IP> --user service inspe
 python tools/ssh_maintain_version_sig.py --host <CAMERA_IP> --user service apply --version 6.01 --public-key <YOUR_PUBLIC_PEM> --dry-run
 python tools/ssh_maintain_version_sig.py --host <CAMERA_IP> --user service apply --version 6.01 --public-key <YOUR_PUBLIC_PEM>
 ```
+
+---
+
+## Native Android USB-C OTG Toolbox (No PC / No Root Signing, Verifier & Version Tool)
+
+Full source code is located in **[tools/a7iv_android_tool/](tools/a7iv_android_tool/README_EN.md)**, with a precompiled pre-release APK (`A7IV-USB-Tool-v0.1-release.apk`) published under [GitHub Releases (`v0.1-release`)](https://github.com/xcsilent/a7iv-video-extensions/releases/tag/v0.1-release):
+
+- **Core Capabilities**: Requires no Android root and no camera Fastboot mode. Connects directly via USB-C OTG for **partition backup (high-speed direct copy to camera SD card or USB streaming to phone)**, **atomic report version editing (`/setting/updater/dat4`)**, and **updater verifier / custom RSA-2048 signing public key patching & restore (`/dev/cnflasha1` in-place FAT12 diff-window commit with automatic rollback)**.
+- **References & Credits**: Built with reference to the USB communication, Senser/Jiritsu handshake, and updater patching code from [Erlla/sony-a7m4-custom-firmware](https://github.com/Erlla/sony-a7m4-custom-firmware) and [ArcaneLantern/a7iv-open-gate-test](https://github.com/ArcaneLantern/a7iv-open-gate-test).
 
 ---
 

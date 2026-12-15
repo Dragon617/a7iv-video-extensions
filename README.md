@@ -48,7 +48,7 @@ a7iv-video-extensions/
 ├── features/                      # 面向摄影师的功能上手指南（含 en/ 英文版）
 ├── docs/technical/                # 面向开发者的核心代码实现原理与过程架构图（含 en/ 英文版）
 ├── src/                           # 稳定主分支核心源码（AP/CP 含 5.8K、构建脚本、离线回归测试）
-├── tools/                         # 可选开放 SSH 本地注入脚本（build_optional_ssh.py / ssh_boot_hook.S）与 SSH 一键改签名/版本号脚本（ssh_maintain_version_sig.py）
+├── tools/                         # 可选开放 SSH 注入工具、SSH 一键维护脚本与 Android USB-C OTG 工具箱（a7iv_android_tool/）
 └── patch/                         # 零依赖重建脚本 apply.py、主线全分类 JSON 差分及 optional-ssh/ 可选 SSH 补丁 JSON
 ```
 
@@ -139,6 +139,15 @@ python tools/ssh_maintain_version_sig.py --host <CAMERA_IP> --user service inspe
 python tools/ssh_maintain_version_sig.py --host <CAMERA_IP> --user service apply --version 6.01 --public-key <YOUR_PUBLIC_PEM> --dry-run
 python tools/ssh_maintain_version_sig.py --host <CAMERA_IP> --user service apply --version 6.01 --public-key <YOUR_PUBLIC_PEM>
 ```
+
+---
+
+## Android USB-C OTG 工具箱（免电脑 / 免 Root 修改签名、校验器与版本号）
+
+源码位于 **[tools/a7iv_android_tool/](tools/a7iv_android_tool/README.md)**，预编译测试版 APK（`A7IV-USB-Tool-v0.1-release.apk`）发布于本仓库 [GitHub Releases (`v0.1-release` 预发布)](https://github.com/xcsilent/a7iv-video-extensions/releases/tag/v0.1-release)：
+
+- **核心能力**：无需手机 Root、无需相机进 Fastboot，通过 USB-C OTG 直连机身完成 **分区读回备份（高速直写相机 SD 卡 / USB 流式读回手机）**、**固件版本号修改（`/setting/updater/dat4` 原子写入）** 以及 **更新器校验器与 RSA-2048 签名公钥修改/还原（`/dev/cnflasha1` 原地 FAT12 差异窗口提交 + 失败自动回滚）**。
+- **参考与致谢**：本工具箱的 USB 通信、Senser/Jiritsu 握手及更新器校验器补丁逻辑参考了 [Erlla/sony-a7m4-custom-firmware](https://github.com/Erlla/sony-a7m4-custom-firmware) 与 [ArcaneLantern/a7iv-open-gate-test](https://github.com/ArcaneLantern/a7iv-open-gate-test) 仓库构建。
 
 ---
 
