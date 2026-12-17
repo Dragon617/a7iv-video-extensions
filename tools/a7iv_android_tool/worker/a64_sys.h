@@ -27,6 +27,7 @@ enum {
 };
 
 #define AT_FDCWD (-100)
+#define BLKRRPART    0x125FUL
 #define BLKGETSIZE64 0x80081272UL
 
 /* AArch64 Linux struct statfs (120 bytes) */
@@ -86,6 +87,7 @@ static inline i64 sys_mount(const char *src, const char *tgt, const char *fstype
 static inline i64 sys_statfs(const char *p, struct a64_statfs *st) { return sys6(43, (i64)p, (i64)st, 0, 0, 0, 0); }
 static inline i64 sys_open(const char *p, i64 flags, i64 mode) { return sys6(56, AT_FDCWD, (i64)p, flags, mode, 0, 0); }
 static inline i64 sys_close(i64 fd) { return sys6(57, fd, 0, 0, 0, 0, 0); }
+static inline i64 sys_getdents64(i64 fd, void *buf, u64 n) { return sys6(61, fd, (i64)buf, (i64)n, 0, 0, 0); }
 static inline i64 sys_read(i64 fd, void *buf, u64 n) { return sys6(63, fd, (i64)buf, (i64)n, 0, 0, 0); }
 static inline i64 sys_write(i64 fd, const void *buf, u64 n) { return sys6(64, fd, (i64)buf, (i64)n, 0, 0, 0); }
 static inline i64 sys_pread(i64 fd, void *buf, u64 n, u64 off) { return sys6(67, fd, (i64)buf, (i64)n, (i64)off, 0, 0); }
@@ -133,21 +135,21 @@ A64_NOINLINE int mem_eq(const void *a, const void *b, u64 n) {
     for (u64 i = 0; i < n; i++) if (x[i] != y[i]) return 0;
     return 1;
 }
-A64_HELPER u64 str_len(const char *s) {
+A64_NOINLINE u64 str_len(const char *s) {
     u64 n = 0;
     while (s[n]) n++;
     return n;
 }
-A64_HELPER int str_eq(const char *a, const char *b) {
+A64_NOINLINE int str_eq(const char *a, const char *b) {
     u64 la = str_len(a), lb = str_len(b);
     return la == lb && mem_eq(a, b, la);
 }
-A64_HELPER int str_starts_with(const char *s, const char *prefix) {
+A64_NOINLINE int str_starts_with(const char *s, const char *prefix) {
     u64 lp = str_len(prefix);
     for (u64 i = 0; i < lp; i++) if (s[i] != prefix[i]) return 0;
     return 1;
 }
-A64_HELPER u32 fmt_u64_dec(char *out, u64 v) {
+A64_NOINLINE u32 fmt_u64_dec(char *out, u64 v) {
     char tmp[24];
     u32 n = 0;
     do { tmp[n++] = (char)('0' + (v % 10)); v /= 10; } while (v && n < sizeof(tmp));
@@ -192,7 +194,7 @@ A64_HELPER int parse_hex(const char *s, u8 *out, u64 n) {
     return s[n * 2] == 0 ? 0 : -22;
 }
 
-A64_HELPER i64 write_all_fd(i64 fd, const void *data, u64 n) {
+A64_NOINLINE i64 write_all_fd(i64 fd, const void *data, u64 n) {
     u64 done = 0;
     u32 calls = 0;
     while (done < n && ++calls <= 4096) {
@@ -210,7 +212,7 @@ A64_HELPER i64 save_new_file(const char *path, const void *data, u64 n, i64 mode
     i64 c = sys_close(fd);
     return r ? r : c;
 }
-A64_HELPER i64 pread_exact(i64 fd, void *buf, u64 n, u64 off) {
+A64_NOINLINE i64 pread_exact(i64 fd, void *buf, u64 n, u64 off) {
     u64 done = 0;
     u32 calls = 0;
     while (done < n && ++calls <= 4096) {
@@ -234,7 +236,7 @@ A64_HELPER i64 pwrite_exact(i64 fd, const void *buf, u64 n, u64 off, i64 *calls_
     }
     return done == n ? 0 : -11;
 }
-A64_HELPER i64 read_file_all(const char *path, u8 *out, u64 cap) {
+A64_NOINLINE i64 read_file_all(const char *path, u8 *out, u64 cap) {
     i64 fd = sys_open(path, A64_OPEN_RO, 0);
     if (fd < 0) return fd;
     u64 done = 0;
@@ -258,7 +260,7 @@ A64_HELPER i64 read_file_all(const char *path, u8 *out, u64 cap) {
     i64 c = sys_close(fd);
     return c ? c : res;
 }
-A64_HELPER i64 write_file_atomic(const char *tmp_path, const char *dst_path, const void *data, u64 n, i64 mode, int do_fsync) {
+A64_NOINLINE i64 write_file_atomic(const char *tmp_path, const char *dst_path, const void *data, u64 n, i64 mode, int do_fsync) {
     sys_unlink(tmp_path);
     i64 fd = sys_open(tmp_path, A64_OPEN_TRUNC, mode);
     if (fd < 0) return fd;

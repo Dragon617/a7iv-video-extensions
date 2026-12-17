@@ -1038,7 +1038,7 @@ def verify_splitee_rect_reconfig(cp_dir: Path) -> list:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--cp-dir', type=Path, default=ROOT / 'build/dev/cp-hs4k-lean-lut')
+    parser.add_argument('--cp-dir', type=Path, default=ROOT / 'build/dev/cp-hs58k')
     parser.add_argument('--mlut-only', action='store_true', help='Run only the MLUT firmware regression')
     args = parser.parse_args()
     cp_dir = args.cp_dir.resolve()

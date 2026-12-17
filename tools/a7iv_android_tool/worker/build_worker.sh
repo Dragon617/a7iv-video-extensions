@@ -38,7 +38,7 @@ echo ">>> Building QEMU test worker (A7IV_TEST_MODE)..."
 "$CC" "${COMMON_FLAGS[@]}" -DA7IV_TEST_MODE -static -fno-pic -Wl,-e,_start \
     "$DIR/worker.c" -o "$OUT/worker_test.elf"
 
-echo ">>> Stripping section headers to compact loadable worker.elf..."
+echo ">>> Stripping section headers and LZSS-packing compact loadable worker.elf..."
 python3 - "$OUT/worker.debug.elf" "$OUT/worker.elf" "$OUT/worker_blob.h" <<'PY'
 import struct, sys
 from pathlib import Path
@@ -53,21 +53,91 @@ for i in range(e_phnum):
     p_type = struct.unpack_from("<I", raw, off)[0]
     p_offset = struct.unpack_from("<Q", raw, off + 8)[0]
     p_filesz = struct.unpack_from("<Q", raw, off + 32)[0]
-    if p_type == 1:  # PT_LOAD
+    if p_type == 1 and p_filesz > 0:  # PT_LOAD with file payload
         limit = max(limit, p_offset + p_filesz)
 assert limit > 64, f"Bad PT_LOAD limit: {limit}"
 compact = bytearray(raw[:limit])
-struct.pack_into("<Q", compact, 40, 0)       # e_shoff = 0
+struct.pack_into("<Q", compact, 40, 0)        # e_shoff = 0
 struct.pack_into("<3H", compact, 58, 0, 0, 0) # e_shentsize, e_shnum, e_shstrndx = 0
-Path(sys.argv[2]).write_bytes(compact)
+compact_bytes = bytes(compact)
+Path(sys.argv[2]).write_bytes(compact_bytes)
 
-lines = [f"static const unsigned char worker_blob[{len(compact)}] = {{"]
-for i in range(0, len(compact), 16):
-    chunk = ",".join(str(b) for b in compact[i:i+16])
+def lzss_compress(src: bytes) -> bytes:
+    """LZSS (13-bit dist 1..8192, 3-bit len 3..10) for tiny AArch64 bootstrap."""
+    n = len(src)
+    out = bytearray()
+    i = 0
+    while i < n:
+        fpos = len(out)
+        out.append(0)
+        flags = 0
+        for b in range(8):
+            if i >= n:
+                break
+            best_l, best_d = 0, 0
+            if i + 3 <= n:
+                start = max(0, i - 8192)
+                sub = src[i:i+3]
+                pos = src.find(sub, start, i)
+                while pos != -1:
+                    l = 3
+                    while l < 10 and i + l < n and src[pos + l] == src[i + l]:
+                        l += 1
+                    if l > best_l:
+                        best_l, best_d = l, i - pos
+                        if best_l == 10:
+                            break
+                    pos = src.find(sub, pos + 1, i)
+            if best_l >= 3:
+                flags |= (1 << b)
+                v = ((best_d - 1) << 3) | (best_l - 3)
+                out.append(v & 0xff)
+                out.append((v >> 8) & 0xff)
+                i += best_l
+            else:
+                out.append(src[i])
+                i += 1
+        out[fpos] = flags
+    return bytes(out)
+
+def lzss_decompress(src: bytes, expected_len: int) -> bytes:
+    ip, n = 0, len(src)
+    out = bytearray()
+    while ip < n:
+        flags = src[ip]; ip += 1
+        for b in range(8):
+            if ip >= n:
+                break
+            if flags & (1 << b):
+                v = src[ip] | (src[ip + 1] << 8); ip += 2
+                off = (v >> 3) + 1
+                mlen = (v & 7) + 3
+                assert 0 < off <= len(out), f"Bad LZSS offset {off}"
+                for _ in range(mlen):
+                    out.append(out[-off])
+            else:
+                out.append(src[ip]); ip += 1
+    assert len(out) == expected_len, f"LZSS length mismatch {len(out)} != {expected_len}"
+    return bytes(out)
+
+packed = lzss_compress(compact_bytes)
+assert lzss_decompress(packed, len(compact_bytes)) == compact_bytes, "LZSS round-trip mismatch!"
+
+fnv = 0x811c9dc5
+for b in compact_bytes:
+    fnv = ((fnv ^ b) * 0x01000193) & 0xffffffff
+
+lines = [
+    f"#define WORKER_RAW_LEN {len(compact_bytes)}U",
+    f"#define WORKER_RAW_FNV 0x{fnv:08x}U",
+    f"static const unsigned char worker_blob[{len(packed)}] = {{",
+]
+for i in range(0, len(packed), 16):
+    chunk = ",".join(str(b) for b in packed[i:i+16])
     lines.append(f"  {chunk},")
 lines.append("};")
 Path(sys.argv[3]).write_text("\n".join(lines) + "\n", encoding="ascii")
-print(f"worker.elf compact size = {len(compact)} bytes")
+print(f"worker.elf compact size = {len(compact_bytes)} bytes -> LZSS packed = {len(packed)} bytes (FNV=0x{fnv:08x})")
 PY
 
 echo ">>> Building libJit_template.so..."

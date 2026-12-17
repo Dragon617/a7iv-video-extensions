@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / 'tools/hs4k/cp'))
 sys.path.insert(0, str(ROOT / 'tools/hs4k/tests'))
 sys.path.insert(0, str(ROOT / 'tools/memdbg'))
 
-from build_hs4k_cp import build_cp, PROFILES_BUILD
+from build_hs4k_cp import build_cp
 from test_hs4k_cp import load_cp_uc
 import inject_ddx_5002 as codec
 
@@ -54,8 +54,8 @@ def build_oracle(sources):
 class MainlineDdxTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.out_dir = ROOT / 'build/dev/cp-hs4k-format-profiles'
-        cls.meta = build_cp(cls.out_dir, build_id=PROFILES_BUILD, format_profiles=True, overwrite=True)
+        cls.out_dir = ROOT / 'build/dev/cp-hs58k'
+        cls.meta = build_cp(cls.out_dir, overwrite=True)
         cls.sources = codec.load_sources()
         cls.plan = build_oracle(cls.sources)
 
@@ -77,7 +77,7 @@ class MainlineDdxTests(unittest.TestCase):
 
         # Bind hs4k_state at 0x02680000 (ddx runtime sits at end: state_bytes - 88)
         self.state_va = 0x02680000
-        self.state_bytes = 24712
+        self.state_bytes = 44888
         self.ddx_va = self.state_va + self.state_bytes - 88
         self.mu.mem_write(self.state_va, bytes(self.state_bytes))
         self.put(self.state_va + 56, self.state_bytes)

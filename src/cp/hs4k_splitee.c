@@ -7,16 +7,6 @@
 
 typedef uint32_t u32;
 typedef uint8_t  u8;
-#ifndef K60_INTERMEDIATE_WIDTH
-#define K60_INTERMEDIATE_WIDTH 4352u
-#endif
-#ifndef K60_INTERMEDIATE_HEIGHT
-#define K60_INTERMEDIATE_HEIGHT 2904u
-#endif
-_Static_assert((K60_INTERMEDIATE_WIDTH == 4352u && K60_INTERMEDIATE_HEIGHT == 2904u) ||
-               (K60_INTERMEDIATE_WIDTH == 4032u && K60_INTERMEDIATE_HEIGHT == 2688u) ||
-               (K60_INTERMEDIATE_WIDTH == 3840u && K60_INTERMEDIATE_HEIGHT == 2560u),
-               "unsupported intermediate canvas");
 typedef u32 (*builder_fn)(void *, const void *, const void *, u32, u32,
                           const void *, const void *, const void *,
                           const void *, const void *, void *);
@@ -167,9 +157,8 @@ uint32_t k60_family_build(struct k60_split5002_family *f, const u8 *r) {
     copy(in->control36, (const void *)0xbf6118u, 36); /* 880 cam14 descriptor+250 */
     f->aspect[0] = at(0x123dcf4u);
     f->aspect[1] = at(0x123dcf8u);
-    in->target[0] = K60_INTERMEDIATE_WIDTH;
-    in->target[1] = K60_INTERMEDIATE_HEIGHT;
-#ifdef K58_FRONTEND
+    in->target[0] = 4352u;
+    in->target[1] = 2904u;
     if (word(r+0x20) == 0x882u) {
         /* One immutable 4K intermediate for both final encoder profiles. HD
          * uses the existing RC downsampler after the 5.76K -> 4K EE stage. */
@@ -179,21 +168,18 @@ uint32_t k60_family_build(struct k60_split5002_family *f, const u8 *r) {
         in->target[0] = 3840;
         in->target[1] = 2160;
     }
-#endif
 
     u32 rc = k60_split5002_build(&f->pair, in);
     if (!rc && (f->aspect[0] != at(0x123dcf4u) || f->aspect[1] != at(0x123dcf8u)))
         rc = K60_SPLIT_INVALID;
     for (u32 side = 0; !rc && side < 2u; ++side) {
         const u8 *p = f->pair.config[side];
-#ifdef K58_FRONTEND
         if (word(r+0x20) == 0x882u) {
             const uint16_t *g = (const uint16_t *)(p+0xa24);
             if (g[0] != side*1920u || g[1] || g[2] != 1920u || g[3] != 2160u)
                 rc = K60_SPLIT_INVALID;
             continue;
         }
-#endif
         if (!equal(p + 12, (const void *)0xc01cbcu, 68) ||
             !equal(p + 80, (const void *)0xc01d00u, 28) ||
             !equal(p + 108, (const void *)0xc01d1cu, 28) ||
@@ -311,17 +297,8 @@ uint32_t k60_split5002_prepare_rc_reuse(const struct k60_split5002_pair *p,
 
     const uint16_t *target = (const uint16_t *)(next + 72);
     const uint16_t *combined = (const uint16_t *)(next + 60);
-#ifdef K60_FORMAT_PROFILES
     u32 want_wh = k60_profile_plan_wh(source);
     if (next[0] != 1u || !want_wh || word(next + 72) != want_wh ||
-#else
-    if (next[0] != 1u || !((target[0] == 3840u &&
-        (target[1] == 2160u || target[1] == 2560u))
-#ifdef K60_ENABLE_35K
-        || (target[0] == 3456u && target[1] == 2304u)
-#endif
-        ) ||
-#endif
         combined[0] < target[0] || combined[1] < target[1])
         return K60_SPLIT_INVALID;
     copy(q, next, sizeof(next));

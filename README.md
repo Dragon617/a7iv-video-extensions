@@ -5,7 +5,7 @@
 > [!WARNING]
 > **禁止在工作机上刷入本固件。** 凡承担商业拍摄、客户交付、直播或任何不可中断任务的机身，请勿安装。仅在能够接受永久损坏的备用测试机上使用。刷写实验性固件存在循环重启、无法开机（变砖）、录像中断或素材丢失风险，详读文末[安全须知与免责声明](#安全须知与免责声明)。
 
-面向 **Sony α7 IV（ILCE-7M4，基于官方固件 Ver. 6.02）** 的视频功能扩展项目，现已**完成 5.8K 超采样 4K/HD 50p 核心代码开发并合入主分支**，完整支持五档扩展录制格式（**`5.8K>4K 1.2x` / `5.8K>HD 1.2x` / `3.5K>4K FF` / `3.5K OG` / `3.5K>HD FF`**）、Main1 扩展格式瓷贴与主标签快速选档、扩展格式坏点校正及原生自定义 3D-LUT。
+面向 **Sony α7 IV（ILCE-7M4，基于官方固件 Ver. 6.02）** 的视频功能扩展项目，完整支持五档扩展录制格式（**`5.8K>4K 1.2x` / `5.8K>HD 1.2x` / `3.5K>4K FF` / `3.5K OG` / `3.5K>HD FF`**）、所有扩展格式均具备坏点校正及原生自定义视频 3D-LUT。
 
 **本仓库不分发任何预构建的 `BODYDATA.DAT` 固件包，仅公开全分类 JSON 差分、完整主分支源码与技术文档。** 用户需自备 Sony 官方 Ver. 6.02 固件原件，通过零依赖的 [patch/apply.py](patch/apply.py) 在本地离线重建补丁组件，并借助 AI 智能体按 [AGENTS.md](AGENTS.md) 辅助完成备份、本地全量 SD 封装与安全刷入。
 
@@ -15,13 +15,13 @@
 
 | 功能 | 拍摄体验与成片变化 | 摄影上手与补丁细节 |
 | --- | --- | --- |
-| **扩展格式菜单与 Main1 集成** | 电影模式新增独立「扩展格式」菜单（共 5 档）、Main1 主界面扩展格式瓷贴及主标签文件格式列表自动合并；支持冷开机恢复，切回原厂格式自动退出，照片 / 直接录像 / S&Q / 延时摄影严格隔离 | [选档、切换与开机恢复](features/extended-format.md) |
-| **XAVC 5.8K 超采样** | **全新完成**：经独立 `0x0882` 管线以 `5760×3240`（约 **`1.22×` 裁切**，显著宽于原厂 S35 `1.5×`）超采样录制 **3840×2160 HEVC（`XAVC HS 5.8K>4K 1.2x`）** 与 **1920×1080 H.264（`XAVC S 5.8K>HD 1.2x`）** PAL 50p，支持全屏对焦、原生 4K 焦点图、**1:1 SplitEE 动态坏点补偿**、跨模式缓存键防碰撞与长录异常防护 | [5.8K 超采样录制指南](features/5k8-oversampled.md) |
-| **XAVC HS 4K Full** | 经 `0x5002` 路径录制 **3840×2160（16:9，HEVC）**，支持 PAL 50p / NTSC 59.94p，支持呼吸效应补偿与自定义 LUT | [4K 录制与实测边界](features/4k-full.md) |
-| **XAVC HS 3.5K OG** | **3456×2304（3:2，HEVC）** Open Gate 主录，支持 3:2 后屏/目镜取景、机内 3:2 满屏回放、XML 同步、65×31 全高焦点图与后屏触摸跟踪框 | [Open Gate 拍摄、构图与回放](features/open-gate.md) |
-| **XAVC S 3.5K HD** | 由 3.5K 路径缩放输出 **1920×1080（16:9，H.264）** 50p / 59.94p，三档记录设置开箱即用 | [HD 直出录制](features/3k5-hd.md) |
+| **XAVC 5.8K 50p** | 经自定义开发的 `0x0882` 模式管线在 **PAL 50p** 以 `5760×3240`（约 **`1.22×` 裁切**）超采样录制 **3840×2160 HEVC（`XAVC HS 5.8K>4K 1.2x`）** 与 **1920×1080 H.264（`XAVC S 5.8K>HD 1.2x`）** | [5.8K 超采样录制指南](features/5k8-oversampled.md) |
+| **XAVC HS 4K FF** | 上采样的 **4K无裁切** 规格，经原生 `0x5002` 模式前端路径，重构后端管线链路录制 **3840×2160（16:9，HEVC）**，支持 PAL 50p / NTSC 59.94p | [4K 录制与实测边界](features/4k-full.md) |
+| **XAVC HS 3.5K OG** | 经原生 `0x5002` 模式前端路径，构造管线链路录制 **3456×2304（3:2，HEVC）** Open Gate ，支持 PAL 50p / NTSC 59.94p ，支持机内 3:2 回放链路 | [Open Gate 拍摄、构图与回放](features/open-gate.md) |
+| **XAVC S 3.5K HD** | 经原生 `0x5002` 模式前端路径 **超采样** ，重构后端管线链路录制后端缩放输出 **1920×1080（16:9，H.264）** 50p / 59.94p | [HD 直出录制](features/3k5-hd.md) |
 | **扩展格式坏点校正** | 覆盖全部 5 档扩展格式（`0x0882` 5.8K 1:1 裁剪 + `0x5002` 2×2 保相位投影），自动映射本机出厂与用户校准表消除暗部固定亮点 | [暗场实测与坏点映射](features/bad-pixels.md) |
-| **原生自定义 3D-LUT** | 支持导入 `.cube`（User1–User16）与内置 s709 / 709(800%)，涵盖 Log 监看分流、MP4 内嵌 LUT、PPLUT 烘焙直出、Base ISO 800 对齐、S-Log3 尾帧排空保护与开机自动恢复 | [LUT 导入、监看与直出指南](features/custom-lut.md) |
+| **原生自定义 3D-LUT** | 支持导入 `.cube`（User1–User16）与内置 s709 / 709(800%)，涵盖 Log 监看分流、MP4 内嵌 LUT、PPLUT 烧录直出、Base ISO 800 对齐 | [LUT 导入、监看与直出指南](features/custom-lut.md) |
+| **副厂镜头对焦与协议绕过** | 在 CP `cp_Mount_IsModelIdFiltered`（`0x997618`）以 4 字节补丁解除第三方 E 卡口镜头（`model_id >= 0xC000`）的协议回包改写与命令位图过滤，默认启用 | [离线回归验证](src/tests/test_lens_unfiltered.py) |
 
 > 想深入了解 AP/CP 协议、零 UXC 菜单注入、5.8K / `0x5002` SplitEE 管线、3:2 Open Gate 六环全链路、坏点重投影、硬件 17³ VFX MLUT、ISP 多路输出与离线仿真验证，请阅读 **[核心代码实现原理与管线手册（docs/technical/）](docs/technical/README.md)**（共 10 篇专题，均含 Mermaid 过程架构图）或直接查阅 **[主分支完整源码（src/）](src/README.md)**。
 
@@ -31,7 +31,7 @@
 
 ![Sony α7 IV 原生与扩展录制模式的理论读出时间对照表](./assets/a7iv-recording-mode-readout-times.jpg)
 
-### 实拍画质对比：3.5K 全幅（1.00×）vs. 5.8K 超采（1.22×）
+### 实拍画质对比：3.5K 上采样 4K （全画幅） vs. 5.8K 超采样 （1.22×裁切）
 
 同机位 4K 50p HEVC 4:2:2 10-bit 无损原帧按相同主体大小对齐（200% 点对点放大），小字与正文边缘强度提升 **+15.0% ～ +25.7%**（完整裁切比例对照与视场对比图见 [5.8K 超采样指南](features/5k8-oversampled.md)）：
 
@@ -95,7 +95,7 @@ python patch/apply.py --base "official-6.02" --out "xavc-patched-components"
 | --- | --- | --- | ---: |
 | [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `09a408a997a4efec9bc4c86010a5e3bed580f217de4cad785d43d19852333342` | `870` |
 | [patch/libmpr.so.json](patch/libmpr.so.json) | `libmpr.so` | `9d59305aaae7dfb3b741f12abf562890e9081c82f5cbd938318110fdf6fa2dc3` | `161` |
-| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `48387d8668b4ba840e2190721df3382150f0fb04c8e2c5e2f3fabc70952e29f2` | `1255` |
+| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `c4619153de992083f45e0a14c1633aada3dac2acf2e4a365d2eabb0323225468` | `1256` |
 
 ### 如何审阅 JSON 补丁位置
 
@@ -106,6 +106,7 @@ python patch/apply.py --base "official-6.02" --out "xavc-patched-components"
 - `open-gate`：3.5K OG 3:2 几何、MP4/XML 封装、机内回放、全高焦点图、目镜比例与后屏触摸跟踪框。
 - `bad-pixels`：`0x5002`（2×2 保相位）与 `0x0882` 5.8K（1:1 裁剪）SplitEE 左右窗口静态坏点映射与校准缓存失效。
 - `lut`：原生自定义 3D-LUT 菜单、HAITA、自定键「显示LUT开关 / 选择LUT」解锁、保留原厂 `/usr/data/lut` 与共享 `AAA` 图层 ID（经 `nflasha15` 软链至 `/cert/lut`）、S-Log3 Base ISO 800 同步、CP 硬件驱动、124 B 采样网格配置与尾帧排空保护。
+- `lens-af`：副厂 E 卡口镜头型号过滤 4 字节绕过（`cp_Mount_IsModelIdFiltered` @ `0x997618`），解除 12 处协议回包改写与命令位图过滤。
 - `shared-runtime`：扩展代码/数据段、CP 启动搬运装载与公用运行态框架。
 
 各功能页中的补丁表均以 **VA（虚拟地址）** 标出关键位置：`CPAPP-B.BIN` 按 `文件偏移 = VA - 0x108000` 换算，`appFw.so` / `libmpr.so` 按各自 ELF `PT_LOAD` 段换算。
@@ -144,7 +145,7 @@ python tools/ssh_maintain_version_sig.py --host <CAMERA_IP> --user service apply
 
 ## Android USB-C OTG 工具箱（免电脑 / 免 Root 修改签名、校验器与版本号）
 
-源码位于 **[tools/a7iv_android_tool/](tools/a7iv_android_tool/README.md)**，预编译测试版 APK（`A7IV-USB-Tool-v0.1-release.apk`）发布于本仓库 [GitHub Releases (`v0.1-release` 预发布)](https://github.com/xcsilent/a7iv-video-extensions/releases/tag/v0.1-release)：
+源码位于 **[tools/a7iv_android_tool/](tools/a7iv_android_tool/README.md)**（已升级至 **`v0.2`**，新增 SD 卡热插拔 A→B→C 滚动挂载检测与详细诊断），预编译测试版 APK 位于本仓库 [GitHub Releases](https://github.com/xcsilent/a7iv-video-extensions/releases)：
 
 - **核心能力**：无需手机 Root、无需相机进 Fastboot，通过 USB-C OTG 直连机身完成 **分区读回备份（高速直写相机 SD 卡 / USB 流式读回手机）**、**固件版本号修改（`/setting/updater/dat4` 原子写入）** 以及 **更新器校验器与 RSA-2048 签名公钥修改/还原（`/dev/cnflasha1` 原地 FAT12 差异窗口提交 + 失败自动回滚）**。
 - **参考与致谢**：本工具箱的 USB 通信、Senser/Jiritsu 握手及更新器校验器补丁逻辑参考了 [Erlla/sony-a7m4-custom-firmware](https://github.com/Erlla/sony-a7m4-custom-firmware) 与 [ArcaneLantern/a7iv-open-gate-test](https://github.com/ArcaneLantern/a7iv-open-gate-test) 仓库构建。

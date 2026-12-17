@@ -4,7 +4,7 @@
 
 This directory publishes the complete AP/CP extension source code (**with 5.8K oversampled 4K/HD 50p completed and merged into `main`**), build scripts, and offline regression tests for community review, reproduction, and further research.
 
-> **Scope**: Covers all stable `main`-branch features (XAVC HS 5.8K>4K / 5.8K>HD / 4K Full / 3.5K OG / 3.5K HD, SplitEE bad-pixel re-projection, native 17³ VFX MLUT, Breathing Compensation L2 rect reconfig fix, Photo/Direct-Rec isolation, and S-Log3 tail-frame drain protection). **No proprietary Sony firmware binaries are included.**
+> **Scope**: Covers all stable `main`-branch features (XAVC HS 5.8K>4K / 5.8K>HD / 4K Full / 3.5K OG / 3.5K HD, SplitEE bad-pixel re-projection, native 17³ VFX MLUT, 4-byte third-party lens model-ID filter bypass, Breathing Compensation L2 rect reconfig fix, Photo/Direct-Rec isolation, and S-Log3 tail-frame drain protection). **No proprietary Sony firmware binaries are included.**
 
 ---
 
@@ -17,7 +17,7 @@ This directory publishes the complete AP/CP extension source code (**with 5.8K o
 | [ap_ext_menu.c](ap/ap_ext_menu.c) | Zero-UXC standalone Extended Format submenu (`menu 1567`), persistent restore, Photo/Direct-Rec isolation, `0x4000` tail-byte signaling, and `/dev/mem` runtime `AV-CAM.BIN` idempotent patching |
 | [ap_lut_uipc.c](ap/ap_lut_uipc.c) | 56-byte `'LUT1'` UIPC sender, DMM `0x62A` shared-memory handoff, S-Log3 Base ISO 800 (`0x4029`) alignment, and cold-boot PPLUT replay |
 | [hs4k_menu_format.S](ap/hs4k_menu_format.S) | AArch64 assembly bridges for AP menu and format hooks |
-| [build_hs4k_ap.py](ap/build_hs4k_ap.py) | Cross-compiles, links into verified `0-xref` dead slots, and builds `appFw.so` + `libmpr.so` onto the stock Ver. 6.02 baseline (current public patch uses `--hs58k --lut-storage cert-link`, paired with `data/lut -> /cert/lut` symlink in `dev/nflasha15`) |
+| [build_hs4k_ap.py](ap/build_hs4k_ap.py) | Cross-compiles, links into verified `0-xref` dead slots, and builds `appFw.so` + `libmpr.so` onto the stock Ver. 6.02 baseline (always compiles the full 6-row Extended Format menu including 5.8K; current public patch uses `--lut-storage cert-link`, paired with `data/lut -> /cert/lut` symlink in `dev/nflasha15`) |
 | [plans/](ap/plans/) | 3.5K Open Gate offset tables (`libmpr.so` & `AV-CAM.BIN`, JSON) |
 
 ### 2. CP Source (`src/cp/`, RTOS / ARM Thumb-2, `CPAPP-B.BIN`)
@@ -31,12 +31,12 @@ This directory publishes the complete AP/CP extension source code (**with 5.8K o
 | [hs58k_catalog.c](cp/hs58k_catalog.c) / [hs58k_catalog.h](cp/hs58k_catalog.h) / [hs58k_hooks.S](cp/hs58k_hooks.S) / [hs58k50_geometry.py](cp/hs58k50_geometry.py) | Independent `0x0882` 5.8K oversampled (`5760×3240` → 4K/HD PAL 50p) catalog attachment, full-screen AF, native 4K Focus Map margins, and long-recording link guard |
 | [vfx_mlut.c](cp/vfx_mlut.c) / [vfx_mlut_hooks.S](cp/vfx_mlut_hooks.S) | Native 17³ VFX MLUT hardware driver, Task 160 / DMAC-5 activation, `MLUT_CONFIG_ENABLE` 124-byte grid DMA, per-VSYNC output routing, and S-Log3 `a9` tail-frame drain hold |
 | [hs4k_format.S](cp/hs4k_format.S) / [hs4k_hooks.S](cp/hs4k_hooks.S) / [hs4k_trace_hooks.S](cp/hs4k_trace_hooks.S) | ARM Thumb-2 ROM hook trampolines and register-preserving bridges |
-| [build_hs4k_cp.py](cp/build_hs4k_cp.py) | Cross-compiles, links, and patches stock Ver. 6.02 `CPAPP-B.BIN` (`--hs58k` enables 5.8K + all extended formats + Custom LUT) |
+| [build_hs4k_cp.py](cp/build_hs4k_cp.py) | Cross-compiles, links, and patches stock Ver. 6.02 `CPAPP-B.BIN` (always compiles the full feature set: 5.8K + all extended formats + Custom LUT + 4-byte third-party lens filter bypass) |
 
 ### 3. Offline Regression Tests (`src/tests/`)
 
 Targeted host-side regression suites built on **Unicorn (ARM Thumb-2 / AArch64)** and **QEMU (dual-ASLR)**:
-- **CP**: `test_hs4k_cp.py`, `test_hs4k_cp_profiles.py`, `test_hs4k_ddx.py`, `test_hs4k_35k_cp.py`, `test_hs4k_canvas_cp.py`, `test_opengate_lcd_refresh.py`
+- **CP**: `test_hs4k_cp.py`, `test_hs4k_cp_profiles.py`, `test_hs4k_ddx.py`, `test_lens_unfiltered.py`, `test_opengate_lcd_refresh.py`
 - **5.8K**: `test_hs58k_619.py`, `test_hs58k_ap.py`, `test_hs58k_catalog.py`, `test_hs58k_cp.py`, `test_hs58k50_geometry.py`, `test_hs58k_slvs_exception_policy.py`
 - **AP**: `test_hs4k_ap.py`, `test_hs4k_ap_ext_menu.py`, `test_hs4k_ap_ext_menu.c`
 

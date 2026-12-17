@@ -44,7 +44,7 @@ flowchart LR
 | [test_hs4k_cp.py](../../src/tests/test_hs4k_cp.py) | 完整 CP 主线回归：SplitEE 双路构造与绑定、**呼吸效应补偿 L2 主描述符矩形重配**、Pin 0–3 多路 Sink 校验、VFX MLUT 初始化/124 B 网格 DMA/**S-Log3 `a9` 尾帧排空保持** |
 | [test_hs4k_cp_profiles.py](../../src/tests/test_hs4k_cp_profiles.py) | 三档扩展格式（4K Full / 3.5K OG / 3.5K HD）切档等价性拦截、目标尺寸、65×31 ZPD 焦点图与后屏触摸跟踪框映射 |
 | [test_hs4k_ddx.py](../../src/tests/test_hs4k_ddx.py) | `0x5002` SplitEE 左右窗口 2×2 保相位坏点重投影、重叠区保留、堆排序合并、哨兵填充与缓存失效 |
-| [test_hs4k_35k_cp.py](../../src/tests/test_hs4k_35k_cp.py) / [test_hs4k_canvas_cp.py](../../src/tests/test_hs4k_canvas_cp.py) / [test_opengate_lcd_refresh.py](../../src/tests/test_opengate_lcd_refresh.py) | 3.5K OG 几何、中间画布尺寸策略与回放/LiveView LCD 3:2 自愈刷新 |
+| [test_opengate_lcd_refresh.py](../../src/tests/test_opengate_lcd_refresh.py) / [test_lens_unfiltered.py](../../src/tests/test_lens_unfiltered.py) | 3.5K OG 回放/LiveView LCD 3:2 自愈刷新与副厂镜头 4 字节过滤绕过回归 |
 
 ### AP 侧（Unicorn AArch64 + QEMU 双 ASLR）
 

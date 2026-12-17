@@ -3,11 +3,7 @@
 #include <stdint.h>
 
 static inline int k60_stream_mode(uint32_t mode) {
-#ifdef K58_FRONTEND
     return mode == 0x5002u || mode == 0x882u;
-#else
-    return mode == 0x5002u;
-#endif
 }
 
 #define K60_SPLIT_CONFIG_SIZE   0xbb8u
@@ -62,9 +58,7 @@ static __attribute__((noinline, unused)) int k60_s2_live_slot(const void *p) {
     return 0;
 }
 
-#ifdef K60_FORMAT_PROFILES
 uint32_t k60_profile_plan_wh(const void *plan);
-#endif
 
 int k60_s2_private_span(const void *p, uint32_t n);
 

@@ -54,21 +54,25 @@ def instruction_hooks(raw, offset, base):
         assert cpu.reg_read(regs.UC_ARM64_REG_X30) == (base + hook + 4 if linked else before[30])
         return before
 
-    # 1. Text IDs (0x0200FFF1..0x0200FFF4 + Main1 2-line 0x0200FFFA..0x0200FFFC)
+    # 1. Text IDs (0x0200FFF1..0x0200FFF6 + Main1 2-line 0x0200FFFA..0x0200FFFE)
     texts = {
         0x0200FFF1: b'\xee\x99\xa0Extended Format\0',
         0x0200FFF2: b'XAVC HS 3.5K>4K FF\0',
         0x0200FFF3: b'XAVC HS 3.5K OG\0',
         0x0200FFF4: b'XAVC S 3.5K>HD FF\0',
+        0x0200FFF5: b'XAVC HS 5.8K>4K 1.2x\0',
+        0x0200FFF6: b'XAVC S 5.8K>HD 1.2x\0',
         0x0200FFFA: b'3.5K>4K\nFF\0',
         0x0200FFFB: b'XAVC HS\n3.5K OG\0',
         0x0200FFFC: b'3.5K>HD\nFF\0',
+        0x0200FFFD: b'5.8K>4K\n1.2x\0',
+        0x0200FFFE: b'5.8K>HD\n1.2x\0',
     }
     text_cases = 0
     for language, text_id in product((0, 24, 25, 26, 0xFFFFFFFF),
-            (0x0200FFF1, 0x0200FFF2, 0x0200FFF3, 0x0200FFF4,
-             0x0200FFFA, 0x0200FFFB, 0x0200FFFC, 0x0200FFFD,
-             0x0200871F, 0x0200A4C9, 0x0200FFF0, 0x0200FFF5, 0, 0xFFFFFFFF)):
+            (0x0200FFF1, 0x0200FFF2, 0x0200FFF3, 0x0200FFF4, 0x0200FFF5, 0x0200FFF6,
+             0x0200FFFA, 0x0200FFFB, 0x0200FFFC, 0x0200FFFD, 0x0200FFFE,
+             0x0200871F, 0x0200A4C9, 0x0200FFF0, 0x0200FFF7, 0x0200FFFF, 0, 0xFFFFFFFF)):
         write(base + 0x7FF05A0, struct.pack('<I', language))
         texts[0x0200FFF1] = b'\xee\x99\xa0' + {24: '擴展格式', 25: '扩展格式'}.get(language, 'Extended Format').encode() + b'\0'
         for high in (0, 0xDEADBEEF00000000):
@@ -88,10 +92,13 @@ def instruction_hooks(raw, offset, base):
             text_cases += 1
 
     # 2. Shooting HUD resolution labels (0x18B48AC):
-    #    sel=1/2 require movie & format==6; sel=3 requires movie & format==8
-    hud_expected = {(6, 1): b'4K FULL\0', (6, 2): b'3.5K OG\0', (8, 3): b'HD 3.5K\0'}
+    #    sel=1/2/4 require movie & format==6; sel=3/5 require movie & format==8
+    hud_expected = {
+        (6, 1): b'4K FULL\0', (6, 2): b'3.5K OG\0', (8, 3): b'HD 3.5K\0',
+        (6, 4): b'4K 5.8K\0', (8, 5): b'HD 5.8K\0',
+    }
     hud_cases = 0
-    for exp, fmt, selected in product((0, 7, 12, 15, 16), (5, 6, 7, 8, 9), (0, 1, 2, 3, 4)):
+    for exp, fmt, selected in product((0, 7, 12, 15, 16), (5, 6, 7, 8, 9), (0, 1, 2, 3, 4, 5, 6)):
         setup()
         write(base + 0x8002E68, struct.pack('<I', exp))
         write(native, struct.pack('<I', fmt))
@@ -130,7 +137,7 @@ def instruction_hooks(raw, offset, base):
     interlock_cases = 0
     for prop, destination, value, selected in product(
             (1323, 1324, 1325), (native, native + 4),
-            (0, 5, 6, 7, 8, 9, 10), (0, 1, 2, 3)):
+            (0, 5, 6, 7, 8, 9, 10), (0, 1, 2, 3, 4, 5)):
         setup()
         original_state = bytearray(b'\xa5' * 4096)
         struct.pack_into('<4I', original_state, 0, 1, 0, selected, selected)
@@ -147,7 +154,7 @@ def instruction_hooks(raw, offset, base):
         expected_store = bytearray(b'\xcc' * 16)
         struct.pack_into('<I', expected_store, destination - native, value)
         assert bytes(cpu.mem_read(native, 16)) == expected_store
-        expected_fmt = 8 if selected == 3 else 6
+        expected_fmt = 8 if selected in (3, 5) else 6
         if prop == 1324 and destination == native and selected != 0 and value != expected_fmt:
             struct.pack_into('<2I', original_state, 8, 0, 0)
         assert bytes(cpu.mem_read(state, 4096)) == original_state, (prop, destination, value, selected)
@@ -327,8 +334,10 @@ def sidecar_hooks(raw, offset, syms, base, wire_va, wire_len):
             (struct.pack('<I', 3), 4, 8, 3, 3),
             (struct.pack('<I', 3), 4, 6, 0, 3),  # safe upgrade from old format=6/pref=3
             (struct.pack('<I', 1), 4, 8, 0, 1),
+            (struct.pack('<I', 4), 4, 6, 0, 4),  # 5.8K requires PAL (video_standard=0 here)
+            (struct.pack('<I', 5), 4, 8, 0, 5),
             (b'', 0, 6, 0, 0), (b'\x02', 1, 6, 0, 0), (b'\x02\0\0\0x', 5, 6, 0, 0),
-            (b'', -1, 6, 0, 0), (struct.pack('<I', 4), 4, 6, 0, 0), (b'\xff' * 4, 4, 6, 0, 0)]:
+            (b'', -1, 6, 0, 0), (struct.pack('<I', 6), 4, 6, 0, 0), (b'\xff' * 4, 4, 6, 0, 0)]:
         config = dict(load=True, data=data, read_result=result)
         write(base + 0x7FEAED0, struct.pack('<I', fmt_val))
         write(state, struct.pack('<4I', 0, 0, 0, 0))
@@ -486,8 +495,8 @@ def verify_ap(ap, binary, lib):
     extension = meta['extended_format']
     assert extension['architecture'] == 'zero_8k_format6_native'
     assert extension['av_cam_35k']['patch_count'] == 17
-    assert extension['items'] == [5593, 5594, 5595, 5596]
-    assert extension['rows'] == 4
+    assert extension['items'] == [5593, 5594, 5595, 5596, 5597, 5598]
+    assert extension['rows'] == 6
     elf = ELFFile(BytesIO(raw))
     source = OFFICIAL_APPFW.read_bytes()
     original = ELFFile(BytesIO(source))

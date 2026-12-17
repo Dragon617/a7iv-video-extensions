@@ -220,7 +220,7 @@ def main():
             sd_sha = root / "mnt" / "sd" / "A7IV_BACKUP" / "nflasha2.sha256"
             assert sd_dump.read_bytes() == p2_orig
             assert hashlib.sha256(p2_orig).hexdigest() in sd_sha.read_text()
-            assert (job_dir / "out.bin").read_bytes() == b"SD:/A7IV_BACKUP/nflasha2.bin"
+            assert (job_dir / "out.bin").read_bytes() == b"SD(/dev/mmca1):/A7IV_BACKUP/nflasha2.bin"
             prog = struct.unpack("<8sIIQQqQ", (job_dir / "progress").read_bytes())
             assert prog[0] == b"A7IVPR01" and prog[2] == 4 and prog[3] == 65536
             res_b0 = rpc_call(job_dir, nonce, 11, 8, target="nflashaB0")
@@ -228,12 +228,76 @@ def main():
             assert (root / "mnt" / "sd" / "A7IV_BACKUP" / "nflashaB0.bin").read_bytes() == b0_orig
             print("[PASS] OP_DUMP_TO_SD direct Flash->SD backup (nflasha2 + nflashaB0) + .sha256 + progress verified")
 
+            # 8b. Hotplug rollover A->C: stale /dev/mmca1 mount (missing dir) falls back to live /dev/mmcc1
+            (root / "mnt" / "sdC").mkdir(parents=True)
+            (root / "proc" / "self" / "mounts").write_text(
+                "/dev/nflasha2 /setting vfat rw,nodiratime,noatime,sync 0 0\n"
+                "/dev/mmca1 /mnt/sdA_gone vfat rw,noatime 0 0\n"
+                "/dev/mmcc1 /mnt/sdC vfat rw,noatime 0 0\n",
+                encoding="ascii",
+            )
+            res_c = rpc_call(job_dir, nonce, 12, 8, target="nflasha2")
+            assert res_c["error"] == 0 and res_c["sha_a"] == hashlib.sha256(p2_orig).digest()
+            assert (job_dir / "out.bin").read_bytes() == b"SD(/dev/mmcc1):/A7IV_BACKUP/nflasha2.bin"
+            assert (root / "mnt" / "sdC" / "A7IV_BACKUP" / "nflasha2.bin").read_bytes() == p2_orig
+            print("[PASS] OP_DUMP_TO_SD hotplug rollover A->C & stale mount fallback verified")
+
+            # 8c. Reverse-order latest-mount preference: both A and B valid -> picks latest B, and if C is stale falls back to B
+            (root / "mnt" / "sdA").mkdir(parents=True)
+            (root / "mnt" / "sdB").mkdir(parents=True)
+            (root / "proc" / "self" / "mounts").write_text(
+                "/dev/nflasha2 /setting vfat rw,nodiratime,noatime,sync 0 0\n"
+                "/dev/mmca1 /mnt/sdA vfat rw,noatime 0 0\n"
+                "/dev/mmcb1 /mnt/sdB vfat rw,noatime 0 0\n"
+                "/dev/mmcc1 /mnt/sdC_gone vfat rw,noatime 0 0\n",
+                encoding="ascii",
+            )
+            res_b = rpc_call(job_dir, nonce, 13, 8, target="nflasha2")
+            assert res_b["error"] == 0
+            assert (job_dir / "out.bin").read_bytes() == b"SD(/dev/mmcb1):/A7IV_BACKUP/nflasha2.bin"
+            assert (root / "mnt" / "sdB" / "A7IV_BACKUP" / "nflasha2.bin").read_bytes() == p2_orig
+            print("[PASS] OP_DUMP_TO_SD reverse-order rollover (skip stale C -> pick latest valid B over A) verified")
+
+            # 8d. /dev getdents64 fallback + rollover sort order (C->B->A, part->subpart) + exFAT/FAT sniffing + mmca-char exclusion
+            (root / "proc" / "self" / "mounts").write_text(
+                "/dev/nflasha2 /setting vfat rw,nodiratime,noatime,sync 0 0\n",
+                encoding="ascii",
+            )
+            exfat_vbr = bytearray(65536)
+            exfat_vbr[0:3] = b"\xeb\x76\x90"
+            exfat_vbr[3:11] = b"EXFAT   "
+            exfat_vbr[510:512] = b"\x55\xaa"
+            fat32_vbr = bytearray(65536)
+            fat32_vbr[0:3] = b"\xeb\x58\x90"
+            fat32_vbr[82:87] = b"FAT32"
+            fat32_vbr[510:512] = b"\x55\xaa"
+            (root / "dev" / "mmcc1").write_bytes(exfat_vbr)
+            (root / "dev" / "mmca1").write_bytes(fat32_vbr)
+            (root / "dev" / "mmcba").write_bytes(fat32_vbr)
+            (root / "dev" / "mmca-char").write_bytes(exfat_vbr)
+            res_ex = rpc_call(job_dir, nonce, 14, 8, target="nflasha2")
+            assert res_ex["error"] == -19 and (res_ex["flags"] & 0x10) == 0, f"FAT present should not set exFAT-only flag: {res_ex}"
+            diag_txt = (job_dir / "out.bin").read_bytes().decode("ascii")
+            idx_c = diag_txt.find("mmcc1(64K,exFAT,m=")
+            idx_a = diag_txt.find("mmca1(64K,FAT,m=")
+            idx_ba = diag_txt.find("mmcba(64K,FAT,m=")
+            assert 0 <= idx_c < idx_a < idx_ba, f"Unexpected rollover sort/diag: {diag_txt!r}"
+            assert "mmca-char" not in diag_txt, f"Char dev leaked into diag: {diag_txt!r}"
+            # Now remove FAT devices -> only exFAT remains -> must set flags & 0x10
+            (root / "dev" / "mmca1").unlink()
+            (root / "dev" / "mmcba").unlink()
+            res_ex2 = rpc_call(job_dir, nonce, 15, 8, target="nflasha2")
+            assert res_ex2["error"] == -19 and (res_ex2["flags"] & 0x10) != 0, f"Expected exFAT flag: {res_ex2}"
+            diag_ex2 = (job_dir / "out.bin").read_bytes().decode("ascii")
+            assert "mmcc1(64K,exFAT,m=" in diag_ex2
+            print(f"[PASS] OP_DUMP_TO_SD /dev fallback + C->A->subpart sort + exFAT-only flag verified: {diag_txt}")
+
             # 9. Simulate Jiritsu non-atomic SET_FILE2 (0-byte open -> half write -> complete write)
             resp_path = job_dir / "resp"
             if resp_path.exists():
                 resp_path.unlink()
             req_raw = struct.pack(
-                REQ_FMT, b"A7IVRQ01", nonce, 12, 1, 0, 0,
+                REQ_FMT, b"A7IVRQ01", nonce, 16, 1, 0, 0,
                 b"\x00" * 64, b"\x00" * 32, b"\x00" * 32, b"\x00" * 32, 0,
                 b"\x00" * 32, b"A7IVEND1",
             )
@@ -247,11 +311,11 @@ def main():
                 f.write(req_raw[128:])
                 f.flush()
             vals = struct.unpack(RESP_FMT, wait_file(resp_path))
-            assert vals[2] == 12 and vals[4] == 0, f"Partial write race failed: {vals}"
+            assert vals[2] == 16 and vals[4] == 0, f"Partial write race failed: {vals}"
             print("[PASS] Non-atomic Jiritsu req write tolerance verified")
 
             # 10. OP_EXIT
-            res = rpc_call(job_dir, nonce, 13, 99)
+            res = rpc_call(job_dir, nonce, 17, 99)
             assert res["error"] == 0
             rc = proc.wait(timeout=5)
             assert rc == 0, f"Worker exited with rc={rc}"
@@ -260,6 +324,40 @@ def main():
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
+
+        # 11. Verify compiled AArch64 lzss_decompress + FNV-1a reproduces worker.elf byte-for-byte under QEMU
+        wdir = Path(__file__).resolve().parent
+        worker_elf = wdir / "build" / "worker.elf"
+        if worker_elf.is_file():
+            lz_c = root / "lz_test.c"
+            lz_bin = root / "lz_test.elf"
+            lz_out = root / "worker_decomp.elf"
+            lz_c.write_text(
+                '#include "lzss_tiny.h"\n'
+                '#include "worker_blob.h"\n'
+                'static u8 g_out[32768];\n'
+                'void _start(void) {\n'
+                '  i64 n = lzss_decompress(worker_blob, sizeof(worker_blob), g_out, WORKER_RAW_LEN);\n'
+                '  if (n != (i64)WORKER_RAW_LEN) sys_exit(10);\n'
+                '  u32 fnv = 0x811c9dc5U;\n'
+                '  for (u32 i = 0; i < WORKER_RAW_LEN; i++) fnv = (fnv ^ g_out[i]) * 0x01000193U;\n'
+                '  if (fnv != WORKER_RAW_FNV) sys_exit(11);\n'
+                f'  i64 r = save_new_file("{lz_out}", g_out, WORKER_RAW_LEN, 0600);\n'
+                '  sys_exit(r ? 12 : 0);\n'
+                '}\n',
+                encoding="ascii",
+            )
+            subprocess.run(
+                [
+                    os.environ.get("A64_CC", "aarch64-linux-gnu-gcc"),
+                    "-Oz", "-ffreestanding", "-nostdlib", "-static", "-fno-pic", "-Wl,-e,_start",
+                    f"-I{wdir}", f"-I{wdir / 'build'}", str(lz_c), "-o", str(lz_bin),
+                ],
+                check=True,
+            )
+            subprocess.run(["qemu-aarch64", str(lz_bin)], check=True)
+            assert lz_out.read_bytes() == worker_elf.read_bytes(), "AArch64 LZSS decompressed ELF mismatch!"
+            print(f"[PASS] AArch64 LZSS decompressor + FNV-1a QEMU verification ({len(worker_elf.read_bytes())} B exact match)")
 
 
 if __name__ == "__main__":

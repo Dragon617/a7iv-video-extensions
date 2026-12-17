@@ -15,13 +15,8 @@ k60_full_format_begin:
     mrs r2,apsr
     ldr r0,=k60_full_format_desired
     ldr r3,[r0]
-#ifdef K60_FORMAT_PROFILES
     bic r3,r3,#7
     add r3,r3,#9
-#else
-    bic r3,r3,#3
-    add r3,r3,#5
-#endif
     str r3,[r0]
     dmb ish
     strd r1,r5,[r8,#0x28]
@@ -54,27 +49,16 @@ k60_full_format_copy:
     ldr r12,=0x11cf8b8
     cmp r6,r12
     bne 2f
-#ifdef K60_FORMAT_PROFILES
     ldr r6,[r4]
     dmb ish
-#else
-    dmb ish
-    ldr r6,[r4]
-#endif
     cmp r5,r6
     it ne
     movne r5,#0
-#ifdef K60_FORMAT_PROFILES
     and r6,r5,#7
     sub r6,r6,#2
-#ifdef K58_FRONTEND
     cmp r6,#4
-#else
-    cmp r6,#2
-#endif
     it hi
     movhi r5,#0
-#endif
     dmb ish
     ldr r12,=k60_full_format_snapshot
     str r5,[r12]
@@ -109,7 +93,6 @@ k60_full_prepared_size_bridge:
     pop.w {r1-r3,r12,pc}
 .size k60_full_prepared_size_bridge,.-k60_full_prepared_size_bridge
 
-#ifdef K60_FORMAT_PROFILES
 /* R11/R6 are the native prepared/RC plan; R0 is the native size table. */
 .macro profile_wh name,plan,offset
 .global \name
@@ -245,5 +228,4 @@ k60_tracking_lcd_aspect:
     mov r2,r5
     b.w k60_tracking_lcd_aspect_impl
 .size k60_tracking_lcd_aspect,.-k60_tracking_lcd_aspect
-#endif
 .section .note.GNU-stack,"",%progbits

@@ -41,7 +41,7 @@ flowchart LR
   - [test_hs4k_cp.py](../../../src/tests/test_hs4k_cp.py): SplitEE dual build/bind, **Breathing Comp L2 main descriptor reconfig**, Pin 0–3 sink contracts, VFX MLUT init / 124-byte grid DMA / **S-Log3 `a9` tail-frame drain hold**.
   - [test_hs4k_cp_profiles.py](../../../src/tests/test_hs4k_cp_profiles.py): 4K Full / 3.5K OG / 3.5K HD equivalence guards, target dimensions, 65×31 ZPD Focus Map, and rear LCD touch-tracking frame mapping.
   - [test_hs4k_ddx.py](../../../src/tests/test_hs4k_ddx.py): SplitEE 2×2 phase-preserving bad-pixel re-projection, overlap retention, heapsort merge, sentinel padding, and cache invalidation.
-  - [test_hs4k_35k_cp.py](../../../src/tests/test_hs4k_35k_cp.py) · [test_hs4k_canvas_cp.py](../../../src/tests/test_hs4k_canvas_cp.py) · [test_opengate_lcd_refresh.py](../../../src/tests/test_opengate_lcd_refresh.py): 3.5K OG geometry, canvas sizing, and playback/LiveView 3:2 refresh.
+  - [test_opengate_lcd_refresh.py](../../../src/tests/test_opengate_lcd_refresh.py) · [test_lens_unfiltered.py](../../../src/tests/test_lens_unfiltered.py): 3.5K OG playback/LiveView 3:2 refresh and 4-byte third-party lens filter bypass regression.
 - **AP (`src/tests/`)**:
   - [test_hs4k_ap.py](../../../src/tests/test_hs4k_ap.py): Menu hooks, rate guards, **Photo & Direct-Rec disable for Extended Format & Log Shooting**, Movie→Still `pre-0x3003` tag preservation, lazy restore, S-Log3 Base ISO 800 (`0x4029`), and cold-boot PPLUT replay.
   - [test_hs4k_ap_ext_menu.py](../../../src/tests/test_hs4k_ap_ext_menu.py) + [test_hs4k_ap_ext_menu.c](../../../src/tests/test_hs4k_ap_ext_menu.c): Dual-ASLR `qemu-aarch64` menu registry replay.

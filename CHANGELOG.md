@@ -6,6 +6,29 @@
 
 ---
 
+## 副厂镜头对焦过滤绕过、全特性默认必编重构与 Android 工具箱 v0.2 升级（2026-12-17）
+
+同步主分支最新改动至公开仓库：
+
+### 本次更新与升级
+
+1. **副厂镜头对焦与能力过滤 4 字节绕过（`lens-af`，默认启用）**：
+   - 在 `CPAPP-B.BIN` 的 `cp_Mount_IsModelIdFiltered`（VA `0x997618`，文件偏移 `0x88F618`）应用 4 字节指令替换（`43f27470 → 00207047`，即 `MOVS r0, #0; BX lr`），自冷启动起解除全机身 12 处针对 `model_id >= 0xC000` 副厂镜头的协议回包改写（`0x07`/`0x08`/`0x3D`/`0x09`）与命令位图过滤；同步公开离线 Unicorn 回归测试 [src/tests/test_lens_unfiltered.py](src/tests/test_lens_unfiltered.py)。
+2. **主线全特性默认必编重构（零额外字节开销）**：
+   - 将 4K60 FULL、3.5K Open Gate / HD、5.8K 1.2x 前端与 6 行菜单、Custom LUT 与副厂镜头过滤绕过统一收敛为默认必编，移除历史过时的实验开关与失效测试（`test_hs4k_35k_cp.py`、`test_hs4k_canvas_cp.py`），保持编译产物与既有回归逐字节一致。
+3. **Android USB-C OTG 工具箱升级至 `v0.2`**：
+   - 升级相机端 AArch64 Worker、Bootstrap、LZSS 辅助头与 Android 端 `WorkerClient`，新增 **SD 卡热插拔 A→B→C 滚动挂载检测与详细诊断**，同步更新 QEMU 回归测试并将应用版本提升至 **`v0.2`**（`versionCode = 2`）。
+
+### 核心组件校验信息（已全分类，0 未归类项，`patch/apply.py` 逐字节验证通过）
+
+| 差分清单 | 输出组件 | 输出 SHA-256 | 差分项数 |
+| --- | --- | --- | ---: |
+| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `c4619153de992083f45e0a14c1633aada3dac2acf2e4a365d2eabb0323225468` | `1256` |
+| [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `09a408a997a4efec9bc4c86010a5e3bed580f217de4cad785d43d19852333342` | `870` |
+| [patch/libmpr.so.json](patch/libmpr.so.json) | `libmpr.so` | `9d59305aaae7dfb3b741f12abf562890e9081c82f5cbd938318110fdf6fa2dc3` | `161` |
+
+---
+
 ## 新增 Android USB-C OTG 工具箱与 `v0.1-release` 预发布（2026-12-15）
 
 公开原生 Android USB-C OTG 工具箱源码（[tools/a7iv_android_tool/](tools/a7iv_android_tool/README.md)），并同步上传已签名 R8 精简预发布包 `A7IV-USB-Tool-v0.1-release.apk` 至 GitHub Release [`v0.1-release`](https://github.com/xcsilent/a7iv-video-extensions/releases/tag/v0.1-release)：

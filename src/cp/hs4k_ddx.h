@@ -63,7 +63,6 @@ _Static_assert(offsetof(struct k60_ddx_desc, x) == 22u, "native DDX attribute AB
 _Static_assert(sizeof(struct k60_ddx_window) == 12u, "native DDX window ABI");
 _Static_assert(sizeof(struct k60_ddx_runtime) == 88u, "DDX runtime diagnostics ABI");
 
-#ifdef K58_FRONTEND
 struct k58_ddx_side {
     uint32_t build_state;  /* 0=uninit, 1=building, 2=ready, 3=disabled */
     uint32_t raw_alloc;
@@ -84,7 +83,6 @@ _Static_assert(sizeof(struct k58_ddx_side) == 48u, "5.8K DDX side ABI");
 _Static_assert(sizeof(struct k58_ddx_runtime) == 112u, "5.8K DDX runtime ABI");
 
 struct k58_ddx_runtime *k58_ddx_runtime_ptr(void);
-#endif
 
 /* Provided by hs4k_pipeline.c (returns &state()->ddx or NULL if unbound). */
 struct k60_ddx_runtime *k60_ddx_runtime_ptr(void);

@@ -1,8 +1,14 @@
-"""Standalone lean CP firmware builder for ILCE-7M4 XAVC HS 4K FULL (+ optional Custom LUT).
+"""Standalone CP firmware builder for ILCE-7M4 video extensions.
 
-Zero legacy probe dependencies. Directly compiles and links the lean 4K HS FULL
-production core (tools/hs4k/cp/) onto the read-only official 6.02 CPAPP-B.BIN
-baseline, with an optional --lut flag (default ON) for the native VFX MLUT engine.
+Zero legacy probe dependencies. Always compiles and links the full production
+feature set onto the read-only official 6.02 CPAPP-B.BIN baseline:
+  - 4K60 FULL (0x5002, tag 0xA6)
+  - 3.5K Open Gate & FHD FULL multi-profile support (tags 0xA7/0xA8)
+  - Independent 5.8K 1.2x PAL50 frontend (0x0882, tags 0xA9/0xAA)
+  - Native VFX MLUT Custom LUT engine
+  - 4-byte third-party lens filter bypass (cp_Mount_IsModelIdFiltered @ 0x997618)
+
+Optional debug switches (--event-trace, --abi, --build-id) are preserved.
 """
 import argparse
 import hashlib
@@ -33,16 +39,16 @@ STREAM = 0x1564410
 STREAM_BYTES = 0x3BF0
 
 DEFAULT_ABI = 138
-DEFAULT_BUILD = 0x4B3236CD
-DEFAULT_OUT = ROOT / 'build/dev/cp-hs4k-lean'
+HS58K_BUILD = 0x4b3236ed
+DEFAULT_BUILD = HS58K_BUILD
+DEFAULT_OUT = ROOT / 'build/dev/cp-hs58k'
 TRACE_ABI = 139
 TRACE_BUILD = 0x4B3236CE
 TRACE_OUT = ROOT / 'build/dev/cp-hs4k-event-trace'
-CANVAS_BUILDS = {'3840x2560': 0x4B3236CF, '4032x2688': 0x4B3236D0}
-CANVASES = {'4352x2904': (4352, 2904), '4032x2688': (4032, 2688), '3840x2560': (3840, 2560)}
-OUTPUT_35K_BUILD = 0x4B3236D1
-PROFILES_BUILD = 0x4B3236D2
-HS58K_BUILD = 0x4b3236ed
+LENS_UNFILTERED_VA = 0x997618
+LENS_UNFILTERED_OLD = bytes.fromhex('43f27470')
+# MOVS r0,#0 / BX lr at cp_Mount_IsModelIdFiltered: disables all 12 >=0xC000 model-ID filter call sites from cold boot.
+LENS_UNFILTERED_NEW = bytes.fromhex('00207047')
 HS58K_SITES = (
     ('k58_zpd_scale_bridge', 0x91238a, 'b0b502af'),
     ('k58_slvsec_policy_bridge', 0x3459bc, '53f14ef6'),
@@ -183,24 +189,11 @@ TRACE_SITES = (
 )
 
 
-def build_cp(out_dir: Path, include_lut: bool = True, abi: int = DEFAULT_ABI,
+def build_cp(out_dir: Path, abi: int = DEFAULT_ABI,
              build_id: int = DEFAULT_BUILD, overwrite: bool = False,
-             distro: str = 'Ubuntu-26.04', event_trace: bool = False,
-             intermediate_canvas: str = '4352x2904', enable_35k: bool = False,
-             format_profiles: bool = False, hs58k: bool = False) -> dict:
-    if hs58k and (not format_profiles or build_id != HS58K_BUILD):
-        raise ValueError('5.8K requires format profiles and the distinct D3 build identity')
-    if format_profiles and (enable_35k or event_trace or intermediate_canvas != "4352x2904" or
-                            abi != DEFAULT_ABI or build_id != (HS58K_BUILD if hs58k else PROFILES_BUILD)):
-        raise ValueError("format profiles require D2 identity, baseline canvas and no other experiment")
-    if intermediate_canvas not in CANVASES:
-        raise ValueError('unsupported intermediate canvas')
-    if intermediate_canvas != '4352x2904' and build_id in (DEFAULT_BUILD, TRACE_BUILD):
-        raise ValueError('Canvas experiments need a distinct build identity')
+             distro: str = 'Ubuntu-26.04', event_trace: bool = False) -> dict:
     if event_trace and (abi, build_id) == (DEFAULT_ABI, DEFAULT_BUILD):
         raise ValueError('The CP event trace build needs its own ABI and build identity')
-    if enable_35k and (intermediate_canvas != '4352x2904' or event_trace or abi != DEFAULT_ABI or build_id != OUTPUT_35K_BUILD):
-        raise ValueError('3.5K output experiment requires its own D1 build, baseline canvas and no event-trace variant')
     raw = OFFICIAL_CP.read_bytes()
     check_official_layout(raw)
 
@@ -214,16 +207,14 @@ def build_cp(out_dir: Path, include_lut: bool = True, abi: int = DEFAULT_ABI,
     res_dir.mkdir(parents=True, exist_ok=True)
     boot_dir.mkdir(parents=True, exist_ok=True)
 
-    sources = ['hs4k_pipeline.c', 'hs4k_splitee.c', 'hs4k_ddx.c', 'hs4k_format.S', 'hs4k_hooks.S']
-    if hs58k:
-        sources += ['hs58k_catalog.c', 'hs58k_hooks.S']
-    if include_lut:
-        sources += ['vfx_mlut.c', 'vfx_mlut_hooks.S']
+    sources = [
+        'hs4k_pipeline.c', 'hs4k_splitee.c', 'hs4k_ddx.c', 'hs4k_format.S', 'hs4k_hooks.S',
+        'hs58k_catalog.c', 'hs58k_hooks.S',
+        'vfx_mlut.c', 'vfx_mlut_hooks.S',
+    ]
 
     source_paths = [HERE / name for name in sources]
-    header_paths = [HERE / 'hs4k_splitee.h', HERE / 'hs4k_ddx.h', HERE / 'cp_boot.S']
-    if hs58k:
-        header_paths += [HERE / 'hs58k_catalog.h']
+    header_paths = [HERE / 'hs4k_splitee.h', HERE / 'hs4k_ddx.h', HERE / 'cp_boot.S', HERE / 'hs58k_catalog.h']
     if event_trace:
         source_paths += [HERE / 'hs4k_trace_hooks.S', MEMDBG / 'cp_event_trace.c']
         header_paths += [MEMDBG / 'cp_event_trace.h', MEMDBG / 'event_trace_wire.h']
@@ -239,15 +230,6 @@ def build_cp(out_dir: Path, include_lut: bool = True, abi: int = DEFAULT_ABI,
     ]
     if event_trace:
         cflags += ['-DK60_CP_EVENT_TRACE', '-I', MEMDBG]
-    if format_profiles:
-        cflags += ['-DK60_FORMAT_PROFILES']
-    if hs58k:
-        cflags += ['-DK58_FRONTEND']
-    if enable_35k:
-        cflags += ['-DK60_ENABLE_35K']
-    if intermediate_canvas != '4352x2904':
-        width, height = CANVASES[intermediate_canvas]
-        cflags += [f'-DK60_INTERMEDIATE_WIDTH={width}u', f'-DK60_INTERMEDIATE_HEIGHT={height}u']
     objs = []
     for path in source_paths:
         obj = res_dir / (path.name + '.o')
@@ -256,17 +238,18 @@ def build_cp(out_dir: Path, include_lut: bool = True, abi: int = DEFAULT_ABI,
 
     bl_sites = CORE_BL_SITES + (TRACE_SITES if event_trace else ())
     roots = [
-        *([s[0] for s in HS58K_SITES] + ['k58_stage_bytes', 'k58_tune'] if hs58k else []),
+        *(s[0] for s in HS58K_SITES),
+        'k58_stage_bytes',
+        'k58_tune',
         'k60_stream_query',
         'k60_ddx_project',
         'k60_ddx_select',
         *(s[0] for s in bl_sites),
         *(s[0] for s in CORE_HEX_SITES),
-        *(s[0] for s in (PROFILES_SITES if format_profiles else ())),
+        *(s[0] for s in PROFILES_SITES),
         *(s[0] for s in CACHE_KEY_SITES),
-        *(s[0] for s in (MLUT_SITES if include_lut else ())),
+        *(s[0] for s in MLUT_SITES),
     ]
-    mlut_sec = '*(.text.vfx_mlut_bridges)' if include_lut else ''
     trace_sec = '*(.text.cp_trace_bridges)' if event_trace else ''
     ld_path = res_dir / 'hs4k.ld'
     ld_path.write_text(
@@ -278,7 +261,7 @@ def build_cp(out_dir: Path, include_lut: bool = True, abi: int = DEFAULT_ABI,
         '    *(.text.preflight_bridges) *(.text.stream_bridges) *(.text.terminal_hooks)\n'
         '    *(.text.sensor*) *(.text.stream_hooks) *(.text.stage2_stack)\n'
         '    *(.text.k58_hooks)\n'
-        f'    *(.text.rc_prepare) *(.text.pfr_dmm) *(.text.subout2_gate) *(.text.mode_preflight) {mlut_sec} {trace_sec}\n'
+        f'    *(.text.rc_prepare) *(.text.pfr_dmm) *(.text.subout2_gate) *(.text.mode_preflight) *(.text.vfx_mlut_bridges) {trace_sec}\n'
         '    *(.text.vd_reference)\n'
         '  }\n'
         f'  .stream {STREAM:#x} : {{ *(.text*) *(.rodata*) }}\n'
@@ -349,7 +332,7 @@ def build_cp(out_dir: Path, include_lut: bool = True, abi: int = DEFAULT_ABI,
         assert raw[va - BASE:va - BASE + 4] == before, (name, hex(va))
         edits.append((va, thumb_branch(va, symbols[name], is_bl)))
 
-    hex_sites = CORE_HEX_SITES + (PROFILES_SITES if format_profiles else ()) + (MLUT_SITES if include_lut else ())
+    hex_sites = CORE_HEX_SITES + PROFILES_SITES + MLUT_SITES
     for name, va, is_bl, old_hex in hex_sites:
         before = bytes.fromhex(old_hex)
         assert raw[va - BASE:va - BASE + len(before)] == before, (name, hex(va))
@@ -364,14 +347,13 @@ def build_cp(out_dir: Path, include_lut: bool = True, abi: int = DEFAULT_ABI,
         assert raw[va - BASE:va - BASE + 4] == struct.pack('<I', 0x6C9145), hex(va)
         edits.append((va, struct.pack('<I', symbols['k60_stream_query'] | 1)))
 
-    if hs58k:
-        for name, va, expected in HS58K_SITES:
-            old = bytes.fromhex(expected)
-            assert raw[va-BASE:va-BASE+len(old)] == old, (name, hex(va))
-            edits.append((va, thumb_branch(va, symbols[name]) + bytes.fromhex('00bf')*((len(old)-4)//2)))
-        va = 0xC98314
-        assert raw[va-BASE:va-BASE+4] == struct.pack('<I',0x89AA87)
-        edits.append((va,struct.pack('<I',symbols['k58_stage_bytes']|1)))
+    for name, va, expected in HS58K_SITES:
+        old = bytes.fromhex(expected)
+        assert raw[va-BASE:va-BASE+len(old)] == old, (name, hex(va))
+        edits.append((va, thumb_branch(va, symbols[name]) + bytes.fromhex('00bf')*((len(old)-4)//2)))
+    va = 0xC98314
+    assert raw[va-BASE:va-BASE+4] == struct.pack('<I',0x89AA87)
+    edits.append((va,struct.pack('<I',symbols['k58_stage_bytes']|1)))
 
     # Apply non-overlapping edits and verify reversible patch invariant
     candidate = bytearray(raw)
@@ -382,6 +364,16 @@ def build_cp(out_dir: Path, include_lut: bool = True, abi: int = DEFAULT_ABI,
         spans.append((off, hi))
         changes.append({'va': hex(va), 'file': hex(off), 'old_hex': raw[off:hi].hex(), 'new_hex': data.hex()})
         candidate[off:hi] = data
+    hook_count = len(changes) - 7
+    off = LENS_UNFILTERED_VA - BASE
+    hi = off + len(LENS_UNFILTERED_OLD)
+    if (candidate[off:hi] != LENS_UNFILTERED_OLD or len(LENS_UNFILTERED_NEW) != hi - off or
+            any(lo < hi and off < end for lo, end in spans)):
+        raise ValueError('lens-unfiltered instruction guard or overlap mismatch')
+    candidate[off:hi] = LENS_UNFILTERED_NEW
+    spans.append((off, hi))
+    changes.append({'va': hex(LENS_UNFILTERED_VA), 'file': hex(off),
+                    'old_hex': LENS_UNFILTERED_OLD.hex(), 'new_hex': LENS_UNFILTERED_NEW.hex()})
     restored = bytearray(candidate)
     for c in changes:
         off = int(c['file'], 16)
@@ -389,13 +381,13 @@ def build_cp(out_dir: Path, include_lut: bool = True, abi: int = DEFAULT_ABI,
         restored[off:off + len(old)] = old
     assert restored == raw
 
-    out_name = f'CPAPP-B.hs4k-{"lut-" if include_lut else ""}lean-{"trace-" if event_trace else ""}v{abi}.BIN'
+    out_name = f'CPAPP-B.hs4k-lut-lean-{"trace-" if event_trace else ""}v{abi}.BIN'
     (out_dir / out_name).write_bytes(candidate)
     inputs[Path(__file__).resolve().relative_to(ROOT).as_posix()] = sha(Path(__file__).read_bytes())
 
     manifest = {
         'schema': 2,
-        'profile': 'hs4k-lean-lut' if include_lut else 'hs4k-lean',
+        'profile': 'hs4k-lean-lut',
         'input_sha256': OFFICIAL_SHA,
         'cp_sha256': sha(candidate),
         'cp_bytes': len(candidate),
@@ -403,11 +395,11 @@ def build_cp(out_dir: Path, include_lut: bool = True, abi: int = DEFAULT_ABI,
         'protocol_abi': abi,
         'protocol_build': hex(build_id),
         'hevc_hs4k': True,
-        'vfx_mlut_custom_lut': include_lut,
+        'vfx_mlut_custom_lut': True,
         'movie_format_tag': 0xA6,
         'movie_format_tag_offset': 19,
-        'intermediate_canvas': {'width': CANVASES[intermediate_canvas][0],
-                                'height': CANVASES[intermediate_canvas][1],
+        'intermediate_canvas': {'width': 4352,
+                                'height': 2904,
                                 'family_offset': 76, 'family_bytes': 6956,
                                 'input_target_offset': 252,
                                 'scope': 'SplitEE intermediate only; final output follows existing CP RAM policy'},
@@ -421,25 +413,20 @@ def build_cp(out_dir: Path, include_lut: bool = True, abi: int = DEFAULT_ABI,
         'stream_storage': hex(PAYLOAD),
         'stream_bytes': len(blobs['stream']),
         'stream_reserved_bytes': STREAM_BYTES,
-        'hook_count': len(changes) - 7,
+        'hook_count': hook_count,
+        'lens_unfiltered': True,
         'parts': {'resident': {'symbols': symbols, 'bytes': len(blobs['text']), 'sha256': sha(blobs['text'])}},
         'changes': changes,
         'inputs': inputs,
-    }
-    if format_profiles:
-        manifest['format_profiles'] = [
+        'format_profiles': [
             {'tag': tag, 'code': code, 'width': w, 'height': h, 'wh': hex(w | h << 16)}
-            for tag, code, w, h in ((0xA6, 2, 3840, 2160), (0xA7, 3, 3456, 2304), (0xA8, 4, 1920, 1080))]
-    if hs58k:
-        manifest['hs58k'] = dict(mode='0x0882', catalog_index=30, tags=[0xA9,0xAA],
+            for tag, code, w, h in ((0xA6, 2, 3840, 2160), (0xA7, 3, 3456, 2304), (0xA8, 4, 1920, 1080))
+        ],
+        'hs58k': dict(mode='0x0882', catalog_index=30, tags=[0xA9,0xAA],
             sensor_scan=[7008,3240], receiver=[5760,3240], crop_left=0,
             ee_intermediate=[3840,2160], outputs=[[3840,2160],[1920,1080]],
-            fps=50, standard='PAL', installable=False,
-            status='EXPERIMENTAL_OFFLINE_VALIDATION_PENDING',
-            pending=['secondary/AF and exposure contract', 'full mode-transition regression',
-                     'physical valid pixels and 50 independent frames'])
-    if enable_35k:
-        manifest['experimental_output_profiles'] = ['3840x2160', '3840x2560', '3456x2304']
+            fps=50, standard='PAL'),
+    }
     if event_trace:
         manifest['cp_event_trace'] = {
             'producer': 2, 'format': 'CPTRACE1', 'alignment': 64,
@@ -454,46 +441,17 @@ def build_cp(out_dir: Path, include_lut: bool = True, abi: int = DEFAULT_ABI,
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path)
-    parser.add_argument('--no-lut', action='store_true', help='Build pure 4K HS FULL CP without VFX MLUT')
     parser.add_argument('--abi', type=int)
     parser.add_argument('--build-id', type=lambda s: int(s, 0))
     parser.add_argument('--event-trace', action='store_true', help='Include the optional CP task completion event ring')
-    parser.add_argument('--format-profiles', action='store_true')
-    parser.add_argument('--hs58k', action='store_true', help='Experimental independent 5.8K PAL50 frontend; implies --format-profiles')
-    parser.add_argument('--enable-35k', action='store_true',
-                        help='Offline experimental 3456x2304 output whitelist; requires matching AP/AV profile, not a complete recording implementation')
-    parser.add_argument('--intermediate-canvas', choices=tuple(CANVASES), default='4352x2904',
-                        help='Experimental SplitEE canvas; final recording dimensions stay unchanged')
     parser.add_argument('--overwrite', action='store_true')
     args = parser.parse_args()
-    if args.hs58k:
-        args.format_profiles = True
     default_out, default_abi, default_build = ((TRACE_OUT, TRACE_ABI, TRACE_BUILD) if args.event_trace
                                                else (DEFAULT_OUT, DEFAULT_ABI, DEFAULT_BUILD))
-    if args.intermediate_canvas != '4352x2904':
-        if args.event_trace and args.build_id is None:
-            parser.error('Combined canvas/trace experiment needs an explicit distinct --build-id')
-        default_out = ROOT / ('build/dev/cp-hs4k-canvas-' + args.intermediate_canvas)
-        default_build = CANVAS_BUILDS[args.intermediate_canvas]
-    if args.format_profiles:
-        if args.enable_35k or args.event_trace or args.intermediate_canvas != '4352x2904':
-            parser.error('--format-profiles cannot be combined with other experiments')
-        default_out = ROOT / 'build/dev/cp-hs4k-format-profiles'
-        default_build = PROFILES_BUILD
-        if args.hs58k:
-            default_out = ROOT / 'build/dev/cp-hs58k'
-            default_build = HS58K_BUILD
-    if args.enable_35k:
-        if args.event_trace or args.intermediate_canvas != '4352x2904':
-            parser.error('--enable-35k requires baseline canvas and no event trace')
-        default_out = ROOT / 'build/dev/cp-hs4k-output-3456x2304'
-        default_build = OUTPUT_35K_BUILD
-    m = build_cp(args.output or default_out, include_lut=not args.no_lut,
+    m = build_cp(args.output or default_out,
                  abi=default_abi if args.abi is None else args.abi,
                  build_id=default_build if args.build_id is None else args.build_id,
-                 overwrite=args.overwrite, event_trace=args.event_trace,
-                 intermediate_canvas=args.intermediate_canvas, enable_35k=args.enable_35k,
-                 format_profiles=args.format_profiles, hs58k=args.hs58k)
+                 overwrite=args.overwrite, event_trace=args.event_trace)
     print(json.dumps({
         'profile': m['profile'],
         'protocol_abi': m['protocol_abi'],
@@ -502,7 +460,6 @@ def main() -> int:
         'text_bytes': f"{m['text_bytes']}/{m['text_reserved_bytes']}",
         'stream_bytes': f"{m['stream_bytes']}/{m['stream_reserved_bytes']}",
         'hook_count': m['hook_count'],
-        'intermediate_canvas': m['intermediate_canvas'],
     }, indent=2))
     return 0
 

@@ -9,6 +9,7 @@
  *   4. Writes <job_dir>/launch and returns immediately to Jiritsu
  */
 #include "a64_sys.h"
+#include "lzss_tiny.h"
 #include "rpc_proto.h"
 #include "worker_blob.h"
 
@@ -23,6 +24,8 @@ const struct boot_config g_boot_cfg = {
 
 static struct launch_record g_launch;
 static struct a64_statfs g_fs;
+static u8 g_worker_raw[32768];
+_Static_assert(WORKER_RAW_LEN <= sizeof(g_worker_raw), "worker_raw buf");
 
 __attribute__((used, visibility("default"), section(".init")))
 void _init(void) {
@@ -64,7 +67,12 @@ void _init(void) {
     }
 
     g_launch.phase = 2;
-    if ((g_launch.error = save_new_file(worker_path, worker_blob, sizeof(worker_blob), 0700)) != 0) goto publish;
+    i64 dec_n = lzss_decompress(worker_blob, sizeof(worker_blob), g_worker_raw, WORKER_RAW_LEN);
+    if (dec_n != (i64)WORKER_RAW_LEN) { g_launch.error = dec_n < 0 ? dec_n : -84; goto publish; }
+    u32 fnv = 0x811c9dc5U;
+    for (u32 i = 0; i < WORKER_RAW_LEN; i++) fnv = (fnv ^ g_worker_raw[i]) * 0x01000193U;
+    if (fnv != WORKER_RAW_FNV) { g_launch.error = -84; goto publish; }
+    if ((g_launch.error = save_new_file(worker_path, g_worker_raw, WORKER_RAW_LEN, 0700)) != 0) goto publish;
 
     char pid_str[24];
     fmt_u64_dec(pid_str, (u64)g_launch.loader_pid);

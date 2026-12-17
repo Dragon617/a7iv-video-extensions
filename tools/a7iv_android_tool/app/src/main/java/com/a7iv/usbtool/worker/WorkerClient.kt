@@ -476,13 +476,34 @@ class WorkerClient private constructor(
             timeoutMs = 15 * 60 * 1000L, // up to 15 min for full 1.8 GiB eMMC
             onProgressPoll = onProgress,
         )
-        if (r.error == -19L) {
-            throw IllegalStateException("相机未检测到可写 SD/CFexpress 卡（请确认卡槽已插卡且未写保护）")
+        if (r.error != 0L) {
+            val diag = if (r.dataLen in 1L..2048L) {
+                try {
+                    jiritsu.readFile("$jobDir/out.bin", maxBytes = r.dataLen.toInt() + 32)
+                        ?.toString(Charsets.UTF_8)?.trim()?.takeIf { it.isNotEmpty() }
+                } catch (_: Throwable) {
+                    null
+                }
+            } else {
+                null
+            }
+            val detail = diag?.let { " [探测详情: $it]" } ?: ""
+            if ((r.flags and 0x10L) != 0L) {
+                throw IllegalStateException(
+                    "检测到 exFAT 格式存储卡，但 A7IV Linux 内核仅原生支持挂载 FAT32 (vfat)，请换用 FAT32 卡或改用 USB 读回手机$detail"
+                )
+            }
+            if (r.error == -19L) {
+                throw IllegalStateException("相机未检测到可写 SD/CFexpress 卡（请确认卡槽已插卡且未写保护）$detail")
+            }
+            if (r.error == -28L) {
+                throw IllegalStateException("SD 卡剩余空间不足，无法保存 $partitionName 备份$detail")
+            }
+            if (r.error == -30L) {
+                throw IllegalStateException("SD 卡处于只读状态（请检查卡侧写保护开关）$detail")
+            }
+            throw IllegalStateException("SD 卡直写备份 $partitionName 失败 (errno=${r.error})$detail")
         }
-        if (r.error == -28L) {
-            throw IllegalStateException("SD 卡剩余空间不足，无法保存 $partitionName 备份")
-        }
-        require(r.error == 0L) { "SD 卡直写备份 $partitionName 失败 (errno=${r.error})" }
         val sdPath = if (r.dataLen > 0) {
             jiritsu.readFile("$jobDir/out.bin", maxBytes = r.dataLen.toInt() + 32)
                 ?.toString(Charsets.UTF_8) ?: "SD:/A7IV_BACKUP/$partitionName.bin"

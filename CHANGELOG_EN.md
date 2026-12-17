@@ -6,6 +6,29 @@
 
 ---
 
+## Third-Party Lens Filter Bypass, Mandatory Full-Feature Build Refactor & Android Toolbox v0.2 (2026-12-17)
+
+Synced the latest `main` branch updates into the public repository:
+
+### Updates & Upgrades
+
+1. **4-Byte Third-Party Lens AF & Capability Filter Bypass (`lens-af`, Enabled by Default)**:
+   - Applies a 4-byte Thumb-2 patch at `cp_Mount_IsModelIdFiltered` in `CPAPP-B.BIN` (VA `0x997618`, file offset `0x88F618`: `43f27470 → 00207047`, i.e., `MOVS r0, #0; BX lr`), disabling all 12 `model_id >= 0xC000` reply-rewriting (`0x07`/`0x08`/`0x3D`/`0x09`) and command-bitmap filter gates from cold boot. Published offline Unicorn regression test [src/tests/test_lens_unfiltered.py](src/tests/test_lens_unfiltered.py).
+2. **Mandatory Full-Feature Build Refactor (Zero Byte Overhead)**:
+   - Consolidated 4K60 FULL, 3.5K Open Gate / HD, 5.8K 1.2x frontend & 6-row menu, Custom LUT, and the third-party lens filter bypass into the mandatory default build; removed obsolete experimental flags and stale tests (`test_hs4k_35k_cp.py`, `test_hs4k_canvas_cp.py`) while preserving byte-for-byte identical CP/AP outputs.
+3. **Android USB-C OTG Toolbox Upgraded to `v0.2`**:
+   - Upgraded the camera-side AArch64 worker, bootstrap, tiny LZSS helper, and Android `WorkerClient` to support **SD card hotplug A→B→C rollover mount detection and detailed diagnostics**, updated QEMU worker tests, and bumped the app version to **`v0.2`** (`versionCode = 2`).
+
+### Core Component Checksums (Fully Classified, 0 Unclassified, Verified via `patch/apply.py`)
+
+| Diff Manifest | Output Component | Output SHA-256 | Diff Runs |
+| --- | --- | --- | ---: |
+| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `c4619153de992083f45e0a14c1633aada3dac2acf2e4a365d2eabb0323225468` | `1256` |
+| [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `09a408a997a4efec9bc4c86010a5e3bed580f217de4cad785d43d19852333342` | `870` |
+| [patch/libmpr.so.json](patch/libmpr.so.json) | `libmpr.so` | `9d59305aaae7dfb3b741f12abf562890e9081c82f5cbd938318110fdf6fa2dc3` | `161` |
+
+---
+
 ## Native Android USB-C OTG Toolbox & `v0.1-release` Pre-Release (2026-12-15)
 
 Published the native Android USB-C OTG toolbox source code ([tools/a7iv_android_tool/](tools/a7iv_android_tool/README_EN.md)) alongside the signed R8-shrunk pre-release APK `A7IV-USB-Tool-v0.1-release.apk` under GitHub Release [`v0.1-release`](https://github.com/xcsilent/a7iv-video-extensions/releases/tag/v0.1-release):

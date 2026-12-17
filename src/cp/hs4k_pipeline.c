@@ -9,9 +9,7 @@
 #include "hs4k_splitee.h"
 #include "hs4k_ddx.h"
 #include <stddef.h>
-#ifdef K58_FRONTEND
 #include "hs58k_catalog.h"
-#endif
 #ifdef K60_CP_EVENT_TRACE
 #include "cp_event_trace.h"
 #endif
@@ -51,9 +49,7 @@ _Static_assert(sizeof(struct hs4k_diag) == 64u, "hs4k_diag must be 64 bytes");
 struct hs4k_slot {
     u32 ready, work, bound, finished, first;
     struct k60_split5002_scope scope;
-#ifdef K60_FORMAT_PROFILES
     u32 format_token;
-#endif
 };
 
 struct hs4k_state {
@@ -65,16 +61,12 @@ struct hs4k_state {
     u32 mode_plan[113];
     u32 mode_geometry[52];
     struct hs4k_slot slots[12];
-#ifdef K60_FORMAT_PROFILES
     u32 active_token;
     u32 format_token, format_plan;
     u32 lcd_owned, lcd_prev_panel;
-#endif
-#ifdef K58_FRONTEND
     u32 k58_error;
     struct k58_catalog k58_catalog;
     _Alignas(8) struct k58_ddx_runtime ddx_58k;
-#endif
     _Alignas(8) struct k60_ddx_runtime ddx;
 };
 _Static_assert(offsetof(struct hs4k_state, family) == 76u, "read-only family probe ABI");
@@ -130,12 +122,10 @@ struct k60_ddx_runtime *k60_ddx_runtime_ptr(void) {
     struct hs4k_state *s = state();
     return s ? &s->ddx : 0;
 }
-#ifdef K58_FRONTEND
 struct k58_ddx_runtime *k58_ddx_runtime_ptr(void) {
     struct hs4k_state *s = state();
     return s ? &s->ddx_58k : 0;
 }
-#endif
 static u32 claim(u32 *p) {
     u32 empty = 0;
     return __atomic_compare_exchange_n(p, &empty, 1u, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
@@ -157,13 +147,8 @@ static int any_slot_ready(const struct hs4k_state *s) {
 u32 k60_stream_execute(u8 *);
 void *k60_stream_prepare(void *, u32);
 
-#ifdef K60_FORMAT_PROFILES
 static u32 profile_wh(u32 token) {
-    static const u32 wh[] = {0x08700f00u, 0x09000d80u, 0x04380780u
-#ifdef K58_FRONTEND
-        ,0x08700f00u,0x04380780u
-#endif
-    };
+    static const u32 wh[] = {0x08700f00u, 0x09000d80u, 0x04380780u, 0x08700f00u, 0x04380780u};
     u32 code = token & 7u;
     return code >= 2u && code < 2u + sizeof(wh)/sizeof(wh[0]) ? wh[code - 2u] : 0u;
 }
@@ -191,37 +176,6 @@ u32 k60_profile_output_wh(const void *plan, u32 offset, const u8 *table) {
 u32 k60_calcrc_aspect(const u32 *v7) {
     return k60_profile_plan_wh(v7) == 0x09000d80u ? 2u : v7[31];
 }
-#else
-/* Live target WxH controlled via stock CP RAM 0x0143C7BC (default 3840x2160, Open Gate 3840x2560). */
-static u32 k60_target_wh(void) {
-    u32 wh = load(0x143c7bcu);
-#ifdef K60_ENABLE_35K
-    /* Opt-in output profile; intermediate SplitEE canvas is unchanged. */
-    if (wh == 0x09000d80u) return wh; /* 3456x2304 */
-#endif
-    if ((wh & 0xffffu) == 3840u) {
-        u32 h = wh >> 16;
-        if (h == 2160u || h == 2560u) return wh;
-    }
-    return 0x08700f00u;
-}
-/* CalcRC aspect hook (0x445DE6 / 0x445E72): switches 0x5002 to native 3:2 (asp=2)
- * when Open Gate 3840x2560 is enabled in CP RAM (unless diag.reserved == 2 forces Route 2). */
-__attribute__((section(".text.rc_prepare")))
-u32 k60_calcrc_aspect(const u32 *v7) {
-    u32 asp = v7[31];
-    if (v7[0] == 0x5002u && (k60_target_wh() == 0x0a000f00u
-#ifdef K60_ENABLE_35K
-                           || k60_target_wh() == 0x09000d80u
-#endif
-                           )) {
-        struct hs4k_state *s = state();
-        if (!s || __atomic_load_n(&s->diag.reserved, __ATOMIC_RELAXED) != 2u)
-            return 2u;
-    }
-    return asp;
-}
-#endif
 static int slot_index(u32 o) {
     for (u32 i = 0; i < 12u; ++i)
         if (o == 0x143f724u + i * 0x1608u) return (int)i;
@@ -256,9 +210,7 @@ static struct hs4k_state *initialize(void) {
     s->diag.abi = K60_RT_ABI;
     s->diag.build = K60_RT_BUILD;
     s->diag.state_bytes = sizeof(*s);
-#ifdef K58_FRONTEND
     s->k58_error = k58_catalog_attach(&s->k58_catalog);
-#endif
 #ifdef K60_CP_EVENT_TRACE
     uint64_t session = trace_ticks();
     (void)cp_event_trace_init(trace_ring(s), session ? session : 1u, 2u, 4u);
@@ -293,40 +245,22 @@ void k60_full_format_commit(const u8 *message) {
                  message[8] == FULL_FORMAT_SIZE && full_sysfr && !message[10] &&
                  !message[12] && !message[13] && !message[14] && !message[15] &&
                  !message[16] && !message[17] && message[18] == FULL_FORMAT_YUV &&
-#ifdef K60_FORMAT_PROFILES
                  ((message[19] >= 0xa6u && message[19] <= 0xa8u)
-#ifdef K58_FRONTEND
-                  || (message[9] == 1u && (message[19] == 0xa9u || message[19] == 0xaau))
-#endif
-                 );
+                  || (message[9] == 1u && (message[19] == 0xa9u || message[19] == 0xaau)));
     __atomic_store_n(&k60_full_format_desired,
                      (pending & ~7u) | (tagged ? message[19] - 0xa4u : 0u), __ATOMIC_RELEASE);
-#else
-                 message[19] == FULL_FORMAT_TAG;
-    __atomic_store_n(&k60_full_format_desired,
-                     (pending & ~3u) | (tagged ? 2u : 0u), __ATOMIC_RELEASE);
-#endif
 }
 
 static u32 full_format_selected(void) {
     u32 snapshot = __atomic_load_n(&k60_full_format_snapshot, __ATOMIC_ACQUIRE);
-#ifdef K60_FORMAT_PROFILES
     return profile_wh(snapshot) &&
            snapshot == __atomic_load_n(&k60_full_format_desired, __ATOMIC_ACQUIRE) ? snapshot : 0u;
-#else
-    return (snapshot & 3u) == 2u &&
-           snapshot == __atomic_load_n(&k60_full_format_desired, __ATOMIC_ACQUIRE);
-#endif
 }
 
 static u32 qualified(void *c, void *out, u32 f5, u32 f6, u32 variant) {
     const u32 b = 0x11cf8b8u;
-#ifdef K60_FORMAT_PROFILES
     u32 token = full_format_selected();
     if (!token) return 0;
-#else
-    if (!full_format_selected()) return 0;
-#endif
     if ((uintptr_t)c != 0x11de450u || (uintptr_t)out != b + 0x1130u ||
         f5 || f6 || variant)
         return 0;
@@ -339,10 +273,7 @@ static u32 qualified(void *c, void *out, u32 f5, u32 f6, u32 variant) {
            load(b + 0x11a4u) == FULL_FORMAT_SIZE && !load(b + 0x1214u) &&
            *(volatile u8 *)0x143c8abu != 1 && load(b + 0x2554u) != 2 &&
            !*(volatile u8 *)(b + 0x4cb1u) && !*(volatile uint16_t *)0x143ca32u
-#ifdef K60_FORMAT_PROFILES
-           ? token : 0u
-#endif
-           ;
+           ? token : 0u;
 }
 
 u32   k60_stream_clear(void *);
@@ -362,20 +293,15 @@ u32 k60_stream_select(void *c, u32 a1, u32 a2, u32 f5, u32 f6, u32 variant,
     struct hs4k_state *s = state();
     u32 epoch = 0;
 
-#ifdef K60_FORMAT_PROFILES
     if ((uintptr_t)c != 0x11de450u || (uintptr_t)out != 0x11d09e8u)
         return ((dispatch)0x42feb5u)(c, a1, a2, f5, f6, variant, policy, a7, auxiliary, option, out);
     u32 token = qualified(c, out, f5, f6, variant);
     if (!s && token) s = initialize();
     if (s && !claim(&s->preflight_lock)) return 0x8000880au;
     if (token) {
-#else
-    if (qualified(c, out, f5, f6, variant)) {
-#endif
         if (!s) s = initialize();
         if (s) {
             u32 selected_mode = 0x5002u;
-#ifdef K58_FRONTEND
             if ((token & 7u) >= 5u) {
                 if (s->k58_error) {
                     fail(s, 0x88580000u | s->k58_error);
@@ -392,11 +318,9 @@ u32 k60_stream_select(void *c, u32 a1, u32 a2, u32 f5, u32 f6, u32 variant,
                 }
                 selected_mode = K58_MODE;
             }
-#endif
             u32 rc = ((u32 (*)(u32, u32, u32, u32, u32, u32, u32, void *))0xa1c917u)(
                 selected_mode, f5, f6, 0x4394a9u, variant, 3, 1, out);
             if (word(out) == selected_mode) {
-#ifdef K60_FORMAT_PROFILES
                 int reuse_same = any_slot_ready(s) && (mode_epoch(s) & 1u) &&
                                  (s->format_token & 7u) == (token & 7u) &&
                                  (s->active_token & 7u) == (token & 7u);
@@ -404,33 +328,21 @@ u32 k60_stream_select(void *c, u32 a1, u32 a2, u32 f5, u32 f6, u32 variant,
                 s->format_token = token;
                 if (!reuse_same)
                     s->diag.q_epoch = s->diag.channel_epoch = 0;
-#endif
                 __atomic_fetch_add(&s->diag.selected, 1u, __ATOMIC_RELAXED);
                 *(u32 *)((u8 *)out + 0x44) = (u32)(uintptr_t)k60_stream_prepare;
                 *(u32 *)((u8 *)out + 0x58) = (u32)(uintptr_t)k60_stream_clear;
                 *(u32 *)((u8 *)out + 0x2c) = (u32)(uintptr_t)k60_stream_execute;
-#ifdef K60_FORMAT_PROFILES
                 if (!reuse_same) {
                     epoch = (mode_epoch(s) & ~1u) + 2u;
                     __atomic_store_n(&s->diag.mode_epoch, (epoch ? epoch : 2u) | 1u, __ATOMIC_RELEASE);
                 }
-#else
-                epoch = mode_epoch(s);
-                if (epoch && !(epoch & 1u)) epoch += 2u;
-                u32 active = (epoch ? epoch : 2u) | 1u;
-                __atomic_store_n(&s->diag.mode_epoch, active, __ATOMIC_RELEASE);
-#endif
             }
-#ifdef K60_FORMAT_PROFILES
             preflight_unlock(s);
-#endif
             return rc;
         }
     }
 
-#ifdef K60_FORMAT_PROFILES
     if (s && !any_slot_ready(s)) s->active_token = s->format_plan = s->format_token = 0;
-#endif
     u32 result = ((dispatch)0x42feb5u)(c, a1, a2, f5, f6, variant, policy, a7, auxiliary, option, out);
     if (s && (uintptr_t)c == 0x11de450u && (uintptr_t)out == 0x11d09e8u &&
         (!k60_stream_mode(word(out)) || word(out + 0x44u) != (u32)(uintptr_t)k60_stream_prepare) &&
@@ -438,9 +350,7 @@ u32 k60_stream_select(void *c, u32 a1, u32 a2, u32 f5, u32 f6, u32 variant,
         epoch = (mode_epoch(s) & ~1u) + 2u;
         __atomic_store_n(&s->diag.mode_epoch, epoch, __ATOMIC_RELEASE);
     }
-#ifdef K60_FORMAT_PROFILES
     if (s) preflight_unlock(s);
-#endif
     return result;
 }
 
@@ -531,7 +441,6 @@ u32 k60_preflight_channels(void *bundle, void *channels) {
     int target = s && k60_rc_prepare_target(bundle);
     u32 epoch = target ? mode_epoch(s) : 0;
     int locked = (epoch & 1u) && claim(&s->preflight_lock);
-#ifdef K60_FORMAT_PROFILES
     /* Unify 3.5K OG multi-output sub-pins (Pin 1..3: Proxy + LCD/EVF/HDMI)
      * from 1920x1080 (16:9) -> 1728x1152 (3:2, exact 1/2 of 3456x2304, 64px aligned)
      * before channel deduplication, then restore PinManager RAM immediately. */
@@ -552,9 +461,7 @@ u32 k60_preflight_channels(void *bundle, void *channels) {
             }
         }
     }
-#endif
     u32 rc = ((u32 (*)(void *, void *))0x446d7du)(bundle, channels);
-#ifdef K60_FORMAT_PROFILES
     if (og_pin_mask) {
         for (u32 i = 0; i < 3u; ++i) {
             if (og_pin_mask & (1u << i)) {
@@ -564,7 +471,6 @@ u32 k60_preflight_channels(void *bundle, void *channels) {
             }
         }
     }
-#endif
     if (!locked) return rc;
     u32 c = load((u32)(uintptr_t)bundle + 12);
     u32 src = c + (load(c + 0x77cu) ? 0x20u : 0x6a8u);
@@ -576,9 +482,7 @@ u32 k60_preflight_channels(void *bundle, void *channels) {
     copy(s->mode_geometry, (const void *)(uintptr_t)(c + 0xae4u), 80);
     copy(s->mode_geometry + 20, channels, 128);
     s->diag.channel_epoch = epoch;
-#ifdef K60_FORMAT_PROFILES
     s->active_token = s->format_token;
-#endif
     preflight_unlock(s);
     return rc;
 }
@@ -594,26 +498,17 @@ void *k60_stream_prepare(void *owner, u32 arg) {
         fail(s, 0x8000880au);
         return (void *)(uintptr_t)(o + 0x460u);
     }
-#ifdef K60_FORMAT_PROFILES
     if (s && !claim(&s->preflight_lock)) return (void *)(uintptr_t)(o + 0x460u);
-#endif
     void *r = ((void *(*)(void *, u32))0x4311f1u)(owner, arg);
     if (!s || !k60_s2_live_slot(owner) || !k60_stream_mode(load(o + 0x4b8u))) {
-#ifdef K60_FORMAT_PROFILES
         if (s) preflight_unlock(s);
-#endif
         return r;
     }
     u32 epoch = mode_epoch(s);
-#ifdef K60_FORMAT_PROFILES
     if (index < 0 || !(epoch & 1u)) {
         preflight_unlock(s);
         return r;
     }
-#else
-    if (index < 0 || !(epoch & 1u) || !claim(&s->preflight_lock))
-        return r;
-#endif
     if (s->diag.q_epoch != epoch || s->diag.channel_epoch != epoch) {
         preflight_unlock(s);
         return r;
@@ -631,11 +526,7 @@ void *k60_stream_prepare(void *owner, u32 arg) {
                 (auxiliary ? 64u : 0u);
     u32 c = 0x11cf8b8u + 0xdc8u;
     u32 src = c + (load(c + 0x77cu) ? 0x20u : 0x6a8u);
-#ifdef K60_FORMAT_PROFILES
     u32 want_wh = k60_profile_plan_wh((const void *)(uintptr_t)src);
-#else
-    u32 want_wh = k60_target_wh();
-#endif
     if (s->source != src) guard |= 256u;
     if (!equal(s->mode_plan, (const void *)(uintptr_t)src, 104)) guard |= 512u;
     if (!equal(s->mode_plan + 26, (const void *)(uintptr_t)(o + 0x4bc), 348)) guard |= 1024u;
@@ -645,9 +536,6 @@ void *k60_stream_prepare(void *owner, u32 arg) {
     if (!k60_family_matches(&s->family, (const u8 *)owner + 0x4bc)) guard |= 16384u;
     if (load(o + 376u) != 729u || load(c + 0xb3cu) != want_wh ||
         load(c + 0xb48u) != 2u ||
-#ifndef K60_FORMAT_PROFILES
-        load(0x143c7bcu) != want_wh ||
-#endif
         load(0x143c7c0u) != 729u)
         guard |= 32768u;
 
@@ -661,17 +549,10 @@ void *k60_stream_prepare(void *owner, u32 arg) {
         return r;
     }
     (void)((u32 (*)(u32, u32, u32))0xa1fae1u)(0x11de450u, 1u, o);
-#ifdef K60_FORMAT_PROFILES
     slot->format_token = s->format_token;
-#endif
     slot->first = epoch;
-#ifdef K60_FORMAT_PROFILES
     __atomic_store_n(&slot->ready, 1u, __ATOMIC_RELEASE);
     preflight_unlock(s);
-#else
-    preflight_unlock(s);
-    __atomic_store_n(&slot->ready, 1u, __ATOMIC_RELEASE);
-#endif
     return r;
 }
 
@@ -723,23 +604,17 @@ u32 k60_stream_clear(void *owner) {
     u32 o = (u32)(uintptr_t)owner;
     int i = slot_index(o);
     if (s && i >= 0 && s->slots[i].ready) {
-#ifdef K60_FORMAT_PROFILES
         if (!claim(&s->preflight_lock)) return 0x80009201u;
-#endif
         if (load(o + 4)) {
             fail(s, 0x80009201u);
-#ifdef K60_FORMAT_PROFILES
             preflight_unlock(s);
-#endif
             return 0x80009201u;
         }
         u32 r = ((u32 (*)(void *))0x431159u)(owner);
         zero(s->slots + i, sizeof(s->slots[i]));
-#ifdef K60_FORMAT_PROFILES
         if (!any_slot_ready(s) && !(mode_epoch(s) & 1u))
             s->active_token = s->format_plan = s->format_token = 0;
         preflight_unlock(s);
-#endif
         return r;
     }
     return ((u32 (*)(void *))0x431159u)(owner);
@@ -903,11 +778,9 @@ u32 k60_metadata_filter(u32 o, u32 caller, u32 kind, const u32 *args) {
         !k60_family_matches(&s->family, (const u8 *)(uintptr_t)(o + 0x4bc)))
         return 0;
 
-#ifdef K60_FORMAT_PROFILES
     int slot_id = slot_index(o);
     if (slot_id < 0 || !__atomic_load_n(&s->slots[slot_id].ready, __ATOMIC_ACQUIRE))
         return 0;
-#endif
     u32 sp = (u32)(uintptr_t)args + 56u;
     u32 index = kind == 2u ? 4u : args[0];
     u32 config = kind == 2u ? args[0] : args[2];
@@ -922,11 +795,7 @@ u32 k60_metadata_filter(u32 o, u32 caller, u32 kind, const u32 *args) {
         return 1;
 
     /* Pin 0: Main 3840x2160 or Open Gate 3840x2560 recording output (unit 729, 13,271,040 B) */
-#ifdef K60_FORMAT_PROFILES
     u32 want_wh = profile_wh(s->slots[slot_id].format_token);
-#else
-    u32 want_wh = k60_target_wh();
-#endif
     if (kind != 2u && index == 0u && !(sp & 7u) &&
         sp >= 0x2c00000u && sp <= 0x2d00000u - 0x150u) {
         __atomic_fetch_add(&s->diag.main_seen, 1u, __ATOMIC_RELAXED);
@@ -1035,7 +904,6 @@ u32 k60_native_preview_yc_writer(u32 pin, u32 context, u32 *config) {
     return rc;
 }
 
-#ifdef K60_FORMAT_PROFILES
 static int k60_is_og_32_wh(u32 w, u32 h) {
     return (w == 3456u && h == 2304u) ||
            (w == 1728u && h == 1152u) ||
@@ -1319,9 +1187,7 @@ u32 k60_af_aspect_impl(void) {
         return 2u;
     return asp;
 }
-#endif
 
-#ifdef K58_FRONTEND
 __attribute__((section(".text.rc_prepare")))
 const void *k58_zaf_sgc_table_ptr(void) {
     struct hs4k_state *s = state();
@@ -1329,4 +1195,3 @@ const void *k58_zaf_sgc_table_ptr(void) {
         return 0;
     return s->k58_catalog.zaf_sgc_table;
 }
-#endif

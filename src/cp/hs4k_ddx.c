@@ -353,7 +353,6 @@ fail:
     __atomic_store_n(&rt->build_state, K60_DDX_STATE_DISABLED, __ATOMIC_RELEASE);
 }
 
-#ifdef K58_FRONTEND
 /* 0x0882 1:1 SplitEE DDX: exact window-local crop from native idx0 (7032x4688).
  * Matches Sony factory compiler output for 0x0880 (idx11/12) and 0x0821 (idx22/23)
  * byte-for-byte; private key indices 27/28, attr=0, rm=1, zero scratch alloc. */
@@ -524,7 +523,6 @@ static __attribute__((noinline)) void k58_ddx_try_select(struct k60_ddx_desc *d,
     d->rm = 1u;
     __atomic_fetch_add(&rt->select_hits, 1u, __ATOMIC_RELAXED);
 }
-#endif
 
 u32 k60_ddx_load_hook(u32 cache, u32 hw, struct k60_ddx_desc *d,
                       struct k60_ddx_window *w, const u8 *info) {
@@ -541,12 +539,9 @@ u32 k60_ddx_load_hook(u32 cache, u32 hw, struct k60_ddx_desc *d,
                 k60_ddx_select(d, info, w, &rt->ctx))
                 __atomic_fetch_add(&rt->select_hits, 1u, __ATOMIC_RELAXED);
         }
-    }
-#ifdef K58_FRONTEND
-    else {
+    } else {
         k58_ddx_try_select(d, info, w);
     }
-#endif
     return ((u32 (*)(u32, u32, struct k60_ddx_desc *, struct k60_ddx_window *))0x7d9473u)(
         cache, hw, d, w);
 }
@@ -563,7 +558,6 @@ void k60_ddx_invalidate_obj(u32 obj) {
     u32 st = __atomic_load_n(&rt->build_state, __ATOMIC_ACQUIRE);
     if (st == K60_DDX_STATE_READY || st == K60_DDX_STATE_BUILDING)
         __atomic_store_n(&rt->build_state, K60_DDX_STATE_DISABLED, __ATOMIC_RELEASE);
-#ifdef K58_FRONTEND
     struct k58_ddx_runtime *rt58 = k58_ddx_runtime_ptr();
     if (rt58) {
         __atomic_fetch_add(&rt58->inval_epoch, 1u, __ATOMIC_SEQ_CST);
@@ -573,6 +567,5 @@ void k60_ddx_invalidate_obj(u32 obj) {
                 __atomic_store_n(&rt58->side[i].build_state, K60_DDX_STATE_DISABLED, __ATOMIC_RELEASE);
         }
     }
-#endif
     __asm__ volatile("dmb sy" ::: "memory");
 }

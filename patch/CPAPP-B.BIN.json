@@ -3,7 +3,7 @@
   "file": "CPAPP-B.BIN",
   "size": 16236816,
   "source_sha256": "7b9b137d696e5972d20db7f9119076172ed8e0730805d7f0b4c31b87689e2c2b",
-  "target_sha256": "48387d8668b4ba840e2190721df3382150f0fb04c8e2c5e2f3fabc70952e29f2",
+  "target_sha256": "c4619153de992083f45e0a14c1633aada3dac2acf2e4a365d2eabb0323225468",
   "patches": [
     {
       "offset": "0x3ee",
@@ -254,6 +254,11 @@
       "offset": "0x83d2c4",
       "hex": "fff202b6",
       "feature": "hs58k"
+    },
+    {
+      "offset": "0x88f618",
+      "hex": "00207047",
+      "feature": "lens-af"
     },
     {
       "offset": "0x91648e",

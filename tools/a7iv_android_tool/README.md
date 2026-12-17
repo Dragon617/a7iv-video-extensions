@@ -2,14 +2,14 @@
 
 简体中文 | [English](README_EN.md) | [返回首页](../../README.md)
 
-面向 Sony **ILCE-7M4（6.02 官方基线）** 的原生 Android USB-C OTG 工具箱（Kotlin + Jetpack Compose + Android NDK `squashfs-tools-ng` + 无依赖 AArch64 相机端 Worker）。无需手机 Root、无需相机进入 Fastboot，通过 Sony USB Mass Storage → Service/Senser/Jiritsu 通道完成通信。
+面向 Sony **ILCE-7M4（6.02 官方基线）** 的原生 Android USB-C OTG 工具箱（Kotlin + Jetpack Compose + Android NDK `squashfs-tools-ng` + 预编译无依赖 AArch64 相机端 Worker）。无需手机 Root、无需相机进入 Fastboot，通过 Sony USB Mass Storage → Service/Senser/Jiritsu 通道完成通信。
 
 > **参考与致谢**：本工具箱的 USB OTG 通信协议、Senser/Jiritsu 握手、更新器校验器补丁与签名逻辑参考了 [Erlla/sony-a7m4-custom-firmware](https://github.com/Erlla/sony-a7m4-custom-firmware) 与 [ArcaneLantern/a7iv-open-gate-test](https://github.com/ArcaneLantern/a7iv-open-gate-test) 仓库的公开代码构建。
 
 ## 核心功能
 
 1. **分区读回备份**
-   - **高速写相机 SD 卡（默认推荐）**：USB 仅负责下发单条 RPC 指令并轮询进度，由相机端 Worker 在板端直接将 `/dev/cnflasha1`、`nflasha2`、`nflasha15` 等分区高速拷贝至相机 SD 卡 `A7IV_BACKUP/<分区>.bin`，同时流式计算并写出 `<分区>.bin.sha256`（若切入 Service 模式后 SD 卡未挂载，Worker 会自动扫描并临时挂载外置卡分区，完成后 `fsync` 并安全卸载）。
+   - **高速写相机 SD 卡（默认推荐）**：USB 仅负责下发单条 RPC 指令并轮询进度，由相机端 Worker 在板端直接将 `/dev/cnflasha1`、`nflasha2`、`nflasha15` 等分区高速拷贝至相机 SD 卡 `A7IV_BACKUP/<分区>.bin`，同时流式计算并写出 `<分区>.bin.sha256`（若切入 Service 模式后 SD 卡未挂载，Worker 会自动扫描并临时挂载外置卡分区，完成后 `fsync` 并安全卸载；`v0.2` 起新增 SD 卡热插拔 A→B→C 滚动挂载检测与详细诊断）。
    - **USB 流式读回手机**：支持通过 Android SAF（文档选择器）将任意分区经 USB 分块读回手机本地并附带 SHA-256 校验。
 2. **固件版本号修改（`/setting/updater/dat4`）**
    - 读取当前 2 字节 BCD 版本号（如 `6.02` → `02 06`），自动保存首次 `dat4.orig` 备份至手机私有目录。
@@ -42,12 +42,12 @@ bash tools/a7iv_android_tool/scripts/setup_wsl_env.sh
 # 构建 Debug 版（含相机端 Worker + QEMU 回归 + NDK 双 ABI + JVM 单测）
 bash tools/a7iv_android_tool/scripts/build_apk_wsl.sh
 
-# 构建已签名 R8 精简发行版 (v0.1)
+# 构建已签名 R8 精简发行版 (v0.2)
 bash tools/a7iv_android_tool/scripts/build_apk_wsl.sh --release
 ```
 
 输出产物：
-- Release 发行版：`tools/a7iv_android_tool/build/outputs/apk/release/A7IV-USB-Tool-v0.1-release.apk`
+- Release 发行版：`tools/a7iv_android_tool/build/outputs/apk/release/A7IV-USB-Tool-v0.2-release.apk`
 - Debug 调试版：`tools/a7iv_android_tool/build/outputs/apk/debug/A7IV-USB-Tool-debug.apk`
 
 ## 真机使用与安全提示

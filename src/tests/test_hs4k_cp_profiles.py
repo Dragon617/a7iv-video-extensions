@@ -10,7 +10,7 @@ from test_hs4k_cp import load_cp_uc, WIRES, B, C, MODE_PLAN, DESIRED_STATE
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tools/hs4k/cp'))
-from build_hs4k_cp import build_cp, PROFILES_BUILD, HS58K_BUILD
+from build_hs4k_cp import build_cp, HS58K_BUILD
 
 
 def check_tracking_frame(mu, call, publish, select):
@@ -102,7 +102,7 @@ def verify_image(directory):
     elif meta['cp_sha256']=='2caf4af7c1829c0c16f8ba725b53a86d251ac18a7234643f587c0ca1a329f2cd':
         assert meta['hs58k'] and meta['protocol_build']=='0x4b3236e5'
     else:
-        assert meta['protocol_build'] == hex(HS58K_BUILD if meta.get('hs58k') else PROFILES_BUILD)
+        assert meta['protocol_build'] == hex(HS58K_BUILD)
     assert len(meta['format_profiles']) == 3
     assert int(meta['stream_va'], 16) + meta['stream_reserved_bytes'] == 0x1568000
     stop, stack, message = 0x207F000, 0x2060000, 0x2068000
@@ -772,9 +772,9 @@ def verify_image(directory):
 
 
 def verify(directory):
-    build_cp(directory, build_id=PROFILES_BUILD, format_profiles=True, overwrite=True)
+    build_cp(directory, overwrite=True)
     return verify_image(directory)
 
 
 if __name__ == '__main__':
-    print(json.dumps(verify(ROOT / 'build/dev/cp-hs4k-format-profiles'), indent=2))
+    print(json.dumps(verify(ROOT / 'build/dev/cp-hs58k'), indent=2))

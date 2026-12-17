@@ -1,5 +1,5 @@
 /* Installed Zero-8K AP instructions under QEMU, native std::map insertions.
- * Exercises 4-row Extended Format (5593..5596) on native format=6 base,
+ * Exercises 6-row Extended Format (5593..5598, incl. 5.8K) on native format=6/8 base,
  * all 7 native std::map inserts, 4 layout buffers, 4230+1 restriction table
  * + HS4K 24p (idx=117) gate, ext_confirm (incl. 24p->60p/50p auto-switch),
  * and ext_file_format_confirm exit back to stock XAVC HS 4K (6->6). */
@@ -57,7 +57,7 @@ static void original_records(unsigned t, uintptr_t node, Record *out, unsigned *
     if (!node) return;
     original_records(t,*(uintptr_t *)(node+16),out,count);
     uint64_t k=tables[t].wide?*(uint64_t *)(node+32):*(uint32_t *)(node+32);
-    unsigned added=(t==0||t==3)?k==1589:t==4?k==1567:k>=5593&&k<=5596;
+    unsigned added=(t==0||t==3)?k==1589:t==4?k==1567:k>=5593&&k<=5598;
     if (!added) {
         assert(*count<tables[t].count);
         out[(*count)++]=(Record){k,tables[t].wide?*(uint64_t *)(node+40):*(uint32_t *)(node+36)};
@@ -119,7 +119,7 @@ static void relocate(uint64_t lo, uint64_t hi) {
 }
 int main(int argc,char **argv) {
     assert(argc==4); load_base = strtoull(argv[3],NULL,0);
-    const unsigned row_count = 4;
+    const unsigned row_count = 6;
     FILE *f=fopen(argv[1],"rb"); assert(f && !fseek(f,0,SEEK_END));
     image_size=ftell(f); rewind(f); image=malloc(image_size);
     assert(image && fread(image,1,image_size,f)==image_size); fclose(f);
@@ -200,11 +200,11 @@ int main(int argc,char **argv) {
         uint32_t *r=(void *)(rows+128*n);
         assert(r[0]==5593+n && r[1]==5593+n && r[13]==n && r[16]==0x3B98);
         assert(r[2]==(n?0x0200FFF1+n:0x0200871F));
-        assert(r[3]==(n==3?0x02002A75U:0x020024D5U));
-        assert(r[8]==(n==3?0x02003A7FU:0x02003A78U));
+        assert(r[3]==((n==3||n==5)?0x02002A75U:0x020024D5U));
+        assert(r[8]==((n==3||n==5)?0x02003A7FU:0x02003A78U));
         for (unsigned c=0;c<20;++c)
             assert(*(uint16_t *)((char *)r+68+2*c)==(n?1:0));
-        assert(*(uint16_t *)((char *)r+116)==(n==3?106:4231));
+        assert(*(uint16_t *)((char *)r+116)==(n>=4?(4232+n-4):(n==3?106:4231)));
     }
     uintptr_t (*restriction)(unsigned)=(void *)(load_base+0x1C9F054);
     for (unsigned i=0;i<4230;++i) assert(restriction(i)==*(uintptr_t *)(load_base+0x510D408+8*i));
@@ -264,8 +264,8 @@ int main(int argc,char **argv) {
     item_blocked=1; unsigned checks=item_checks;
     confirm(5594); assert(requests==0 && *selected==0 && item_checks==checks+1);
     item_blocked=0;
-    /* Confirm 5593 (hidden off row) is ignored */
-    confirm(5593); confirm(5592); confirm(5597); assert(requests==0);
+    /* Confirm 5593 (hidden off row) and out-of-range items are ignored */
+    confirm(5593); confirm(5592); confirm(5599); assert(requests==0);
     /* Confirm 5594 with HS4K rate=4 (24p) auto-switches rate to 0 (NTSC 60p) */
     hs4k_rate = 4; std_val = 0; write_ram(load_base+0x8003548,&std_val,4);
     confirm(5594);

@@ -5,7 +5,7 @@
 > [!WARNING]
 > **Do NOT flash this firmware onto a production camera.** Never install it on any body used for client shoots, commercial delivery, live streaming, or mission-critical work. Use only on a spare test camera whose permanent loss you can accept. Flashing experimental firmware carries risks of boot loops, permanent bricking, recording failure, or footage loss. Read the full [Safety Notice & Disclaimer](#safety-notice--disclaimer) below.
 
-Video feature extensions for the **Sony α7 IV (ILCE-7M4, based on official firmware Ver. 6.02)**. **5.8K oversampled 4K/HD 50p core development is now complete and merged into `main`**, supporting five extended recording formats (**`5.8K>4K 1.2x` / `5.8K>HD 1.2x` / `3.5K>4K FF` / `3.5K OG` / `3.5K>HD FF`**), Main1 extended-format tile and Main-tab quick selection, extended-format bad-pixel mapping, and native custom 3D-LUT support.
+Video feature extensions for the **Sony α7 IV (ILCE-7M4, based on official firmware Ver. 6.02)**, with full support for five extended recording formats (**`5.8K>4K 1.2x` / `5.8K>HD 1.2x` / `3.5K>4K FF` / `3.5K OG` / `3.5K>HD FF`**), bad-pixel mapping across all extended formats, and native custom video 3D-LUTs.
 
 **This repository does NOT redistribute any prebuilt `BODYDATA.DAT` firmware binaries—it publishes only classified JSON diffs, open-source code, and technical documentation.** Users extract their own official Sony Ver. 6.02 firmware, rebuild the patched components locally with zero-dependency [patch/apply.py](patch/apply.py), and follow [AGENTS_EN.md](AGENTS_EN.md) with an AI agent to assist backup, local full SD packaging, and safe flashing.
 
@@ -15,13 +15,13 @@ Video feature extensions for the **Sony α7 IV (ILCE-7M4, based on official firm
 
 | Feature | Shooting Experience & Output | Shooter Guide & Patch Details |
 | --- | --- | --- |
-| **Extended Format Menu & Main1 UI** | Adds a dedicated **Extended Format** submenu (5 profiles), a live Main1 overview tile, and merged Main-tab File Format selection with cold-boot persistence; strictly isolated in Photo / Direct Rec / S&Q / Timelapse | [Selection, Switching & Boot Restore](features/en/extended-format.md) |
-| **XAVC 5.8K Oversampled** | **Completed**: Uses an independent `0x0882` (`5760×3240`, **`~1.22×` crop** vs. stock `1.5×` S35) pipeline to oversample **3840×2160 HEVC (`XAVC HS 5.8K>4K 1.2x`)** and **1920×1080 H.264 (`XAVC S 5.8K>HD 1.2x`)** in PAL 50p with full-screen AF, native 4K Focus Map margins, **1:1 SplitEE bad-pixel mapping**, cross-mode cache-key isolation, and long-rec link guard | [5.8K Oversampled Guide](features/en/5k8-oversampled.md) |
-| **XAVC HS 4K Full** | Records **3840×2160 (16:9, HEVC)** via `0x5002` in PAL 50p / NTSC 59.94p; supports Breathing Compensation and custom 3D-LUTs | [4K Recording & Validation Scope](features/en/4k-full.md) |
-| **XAVC HS 3.5K OG** | **3456×2304 (3:2, HEVC)** Open Gate recording with 3:2 LCD/EVF live view, native 3:2 in-camera playback, synced XML metadata, 65×31 full-height Focus Map, and rear LCD touch-tracking frame | [Open Gate Shooting, Framing & Playback](features/en/open-gate.md) |
-| **XAVC S 3.5K HD** | Downscales the 3.5K readout path to **1920×1080 (16:9, H.264)** in 50p / 59.94p with three standard recording settings | [HD Direct Delivery](features/en/3k5-hd.md) |
+| **XAVC 5.8K 50p** | Uses a custom `0x0882` mode pipeline in **PAL 50p** (`5760×3240`, **`~1.22×` crop**) to oversample **3840×2160 HEVC (`XAVC HS 5.8K>4K 1.2x`)** and **1920×1080 H.264 (`XAVC S 5.8K>HD 1.2x`)** | [5.8K Oversampled Guide](features/en/5k8-oversampled.md) |
+| **XAVC HS 4K FF** | Upsampled **uncropped full-frame 4K** via the native `0x5002` frontend path with a rebuilt backend pipeline recording **3840×2160 (16:9, HEVC)** in PAL 50p / NTSC 59.94p | [4K Recording & Validation Scope](features/en/4k-full.md) |
+| **XAVC HS 3.5K OG** | Uses the native `0x5002` frontend path with a custom pipeline to record **3456×2304 (3:2, HEVC)** Open Gate in PAL 50p / NTSC 59.94p, including native in-camera 3:2 playback | [Open Gate Shooting, Framing & Playback](features/en/open-gate.md) |
+| **XAVC S 3.5K HD** | **Oversampled** via the native `0x5002` frontend path with a rebuilt backend pipeline downscaling to **1920×1080 (16:9, H.264)** in 50p / 59.94p | [HD Direct Delivery](features/en/3k5-hd.md) |
 | **Extended Bad-Pixel Mapping** | Covers all 5 extended formats (`0x0882` 5.8K 1:1 crop + `0x5002` 2×2 phase-preserving projection), automatically mapping per-body factory and user defect tables onto split windows | [Dark-Frame Results & Mapping](features/en/bad-pixels.md) |
-| **Native Custom 3D-LUT** | Imports `.cube` files (`User1–User16`) plus built-in `s709` / `709(800%)`, with S-Log3 monitoring split, MP4 embedded LUTs, baked PPLUT direct output, Base ISO 800 alignment, S-Log3 tail-frame drain hold, and cold-boot auto-restore | [LUT Import, Monitoring & Direct Output](features/en/custom-lut.md) |
+| **Native Custom 3D-LUT** | Imports `.cube` files (`User1–User16`) plus built-in `s709` / `709(800%)`, covering S-Log3 monitoring split, MP4 embedded LUTs, baked PPLUT direct output, and Base ISO 800 alignment | [LUT Import, Monitoring & Direct Output](features/en/custom-lut.md) |
+| **Third-Party Lens AF & Protocol Bypass** | 4-byte patch at CP `cp_Mount_IsModelIdFiltered` (`0x997618`) disabling third-party E-mount (`model_id >= 0xC000`) reply rewriting and command-bitmap filtering by default | [Offline Regression Test](src/tests/test_lens_unfiltered.py) |
 
 > For code-level deep dives into AP/CP protocols, zero-UXC menu injection, the 5.8K / `0x5002` SplitEE pipelines, end-to-end 3:2 Open Gate, hardware 17³ VFX MLUT, ISP multi-output/DMM domains, and offline Unicorn/QEMU testing, see **[Core Code Implementation & Pipeline Manuals (docs/technical/en/)](docs/technical/en/README.md)** (10 guides with Mermaid architecture diagrams) or browse **[Main-Branch Source Code (src/)](src/README_EN.md)**.
 
@@ -31,7 +31,7 @@ The chart below compares theoretical sensor readout times derived from active ro
 
 ![Theoretical sensor readout times for native and extended recording modes on Sony α7 IV](./assets/a7iv-recording-mode-readout-times.jpg)
 
-### Live Image Quality Comparison: 3.5K Full (1.00×) vs. 5.8K Oversampled (1.22×)
+### Live Image Quality Comparison: 3.5K Upsampled 4K (Full-Frame) vs. 5.8K Oversampled (1.22× Crop)
 
 Matched 4K 50p HEVC 4:2:2 10-bit lossless crops aligned to identical subject size (200% nearest-neighbor), showing **+15.0% to +25.7%** edge-strength gain on fine text and body copy (full crop/oversampling tables & FOV comparison in [5.8K Oversampled Guide](features/en/5k8-oversampled.md)):
 
@@ -95,7 +95,7 @@ The script verifies all inputs, applies the diffs, and checks every output SHA-2
 | --- | --- | --- | ---: |
 | [patch/appFw.so.json](patch/appFw.so.json) | `appFw.so` | `09a408a997a4efec9bc4c86010a5e3bed580f217de4cad785d43d19852333342` | `870` |
 | [patch/libmpr.so.json](patch/libmpr.so.json) | `libmpr.so` | `9d59305aaae7dfb3b741f12abf562890e9081c82f5cbd938318110fdf6fa2dc3` | `161` |
-| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `48387d8668b4ba840e2190721df3382150f0fb04c8e2c5e2f3fabc70952e29f2` | `1255` |
+| [patch/CPAPP-B.BIN.json](patch/CPAPP-B.BIN.json) | `CPAPP-B.BIN` | `c4619153de992083f45e0a14c1633aada3dac2acf2e4a365d2eabb0323225468` | `1256` |
 
 ### Inspecting Patch Locations
 
@@ -106,6 +106,7 @@ Every entry in the three JSON manifests records a contiguous byte replacement (`
 - `open-gate`: 3.5K OG 3:2 geometry, MP4/XML metadata, native 3:2 playback, 65×31 Focus Map, EVF aspect, and rear LCD touch-tracking frame.
 - `bad-pixels`: SplitEE left/right window defect-table mapping for both `0x5002` (2×2 phase-preserving) and `0x0882` 5.8K (1:1 local crop) plus calibration cache invalidation.
 - `lut`: Native custom 3D-LUT menus, HAITA permissions, Custom Key Set unlocks (`Display LUT Switch` / `Select LUT`), stock `/usr/data/lut` & shared `AAA` UX layer ID preservation (via `nflasha15` symlink to `/cert/lut`), S-Log3 Base ISO 800 alignment, CP VFX MLUT driver, 124-byte non-uniform grid DMA, and S-Log3 tail-frame drain hold.
+- `lens-af`: 4-byte third-party E-mount lens model-ID filter bypass (`cp_Mount_IsModelIdFiltered` @ `0x997618`), disabling all 12 protocol reply-rewriting and command-bitmap filter gates.
 - `shared-runtime`: Resident code/data regions, CP boot loader copy, and shared runtime framework.
 
 Feature guides reference **VA (virtual addresses)**: for `CPAPP-B.BIN`, `file_offset = VA - 0x108000`; for `appFw.so` and `libmpr.so`, map via each ELF's `PT_LOAD` segments.
@@ -144,7 +145,7 @@ python tools/ssh_maintain_version_sig.py --host <CAMERA_IP> --user service apply
 
 ## Native Android USB-C OTG Toolbox (No PC / No Root Signing, Verifier & Version Tool)
 
-Full source code is located in **[tools/a7iv_android_tool/](tools/a7iv_android_tool/README_EN.md)**, with a precompiled pre-release APK (`A7IV-USB-Tool-v0.1-release.apk`) published under [GitHub Releases (`v0.1-release`)](https://github.com/xcsilent/a7iv-video-extensions/releases/tag/v0.1-release):
+Full source code is located in **[tools/a7iv_android_tool/](tools/a7iv_android_tool/README_EN.md)** (upgraded to **`v0.2`** with SD hotplug A→B→C rollover mount detection and diagnostics), with precompiled pre-release APKs published under [GitHub Releases](https://github.com/xcsilent/a7iv-video-extensions/releases):
 
 - **Core Capabilities**: Requires no Android root and no camera Fastboot mode. Connects directly via USB-C OTG for **partition backup (high-speed direct copy to camera SD card or USB streaming to phone)**, **atomic report version editing (`/setting/updater/dat4`)**, and **updater verifier / custom RSA-2048 signing public key patching & restore (`/dev/cnflasha1` in-place FAT12 diff-window commit with automatic rollback)**.
 - **References & Credits**: Built with reference to the USB communication, Senser/Jiritsu handshake, and updater patching code from [Erlla/sony-a7m4-custom-firmware](https://github.com/Erlla/sony-a7m4-custom-firmware) and [ArcaneLantern/a7iv-open-gate-test](https://github.com/ArcaneLantern/a7iv-open-gate-test).

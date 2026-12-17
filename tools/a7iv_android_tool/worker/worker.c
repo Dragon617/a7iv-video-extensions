@@ -33,7 +33,7 @@ static const char *map_path(const char *p, char *buf, u64 cap) {
 static char g_job_dir[96];
 static u8 g_nonce[16];
 static u64 g_loader_pid;
-static u64 g_idle_timeout = 600;
+static u64 g_idle_timeout;
 
 /* Large buffers live in .bss (zero bytes in ELF file size). */
 static u8 g_chunk_buf[READ_CHUNK_MAX];
@@ -43,6 +43,36 @@ static u8 g_mounts_buf[131072];
 static struct p1_window_row g_rows[P1_MAX_WINDOWS];
 static u32 g_packet_off[P1_MAX_WINDOWS];
 static u8 g_stage_buf[P1_MAX_STAGE_BYTES];
+
+#define SD_MAX_MOUNTS 16
+#define SD_MAX_CANDS  48
+
+enum sd_fs_hint {
+    FS_HINT_MBR   = 0,
+    FS_HINT_RAW   = 1,
+    FS_HINT_EXFAT = 2,
+    FS_HINT_FAT   = 3
+};
+
+struct sd_mnt_entry {
+    char dev[64];
+    char mp[128];
+};
+
+struct sd_cand {
+    char name[24];
+    u64  size_bytes;
+    u8   kind;        /* 3=numbered part, 2=Sony letter part, 1=whole disk */
+    u8   letter_rank; /* rollover index: a=0, b=1, c=2... */
+    u8   fs_hint;     /* enum sd_fs_hint */
+    u8   live;        /* 1 if open + BLKGETSIZE64 >= 512 succeeded */
+};
+
+static struct sd_mnt_entry g_sd_mounts[SD_MAX_MOUNTS];
+static struct sd_cand g_sd_cands[SD_MAX_CANDS];
+static u8 g_dents_buf[4096];
+static char g_sd_diag[1024];
+static u64 g_sd_diag_len;
 
 static int is_valid_bcd_version(const u8 v[2]) {
     u8 lo0 = v[0] & 0x0f, hi0 = v[0] >> 4;
@@ -512,16 +542,73 @@ static int is_card_fstype(const char *fs, u64 len) {
            (len == 5 && mem_eq(fs, "exfat", 5)) ||
            (len == 6 && mem_eq(fs, "texfat", 6)) ||
            (len == 5 && mem_eq(fs, "sdfat", 5)) ||
-           (len == 5 && mem_eq(fs, "msdos", 5));
+           (len == 5 && mem_eq(fs, "msdos", 5)) ||
+           (len == 7 && mem_eq(fs, "fuseblk", 7));
 }
 
-/* Find already-mounted rw SD/CFexpress card mountpoint from /proc/self/mounts. */
-static int find_mounted_sd(char *mp_out, u64 cap) {
+A64_NOINLINE void diag_append_str(const char *s) {
+    u64 n = str_len(s);
+    if (g_sd_diag_len + n >= sizeof(g_sd_diag)) return;
+    mem_copy(g_sd_diag + g_sd_diag_len, s, n);
+    g_sd_diag_len += n;
+    g_sd_diag[g_sd_diag_len] = 0;
+}
+
+A64_NOINLINE void diag_append_i64(i64 v) {
+    char tmp[28];
+    u32 off = 0;
+    u64 uv;
+    if (v < 0) { tmp[off++] = '-'; uv = (u64)(-v); }
+    else uv = (u64)v;
+    fmt_u64_dec(tmp + off, uv);
+    diag_append_str(tmp);
+}
+
+A64_NOINLINE void write_out_raw(const void *data, u64 len, struct rpc_resp *resp) {
+    char otmp[160], odst[160];
+    if (!join_path(otmp, sizeof(otmp), g_job_dir, "out.tmp") &&
+        !join_path(odst, sizeof(odst), g_job_dir, "out.bin")) {
+        if (!write_file_atomic(otmp, odst, data, len, 0600, 0)) {
+            resp->data_len = len;
+        }
+    }
+}
+
+/* Verify mountpoint is backed by real card, has >= need_bytes free, and is writable. */
+A64_NOINLINE i64 verify_sd_target(const char *sd_base, u64 need_bytes) {
+    struct a64_statfs sfs;
+    i64 r = sys_statfs(sd_base, &sfs);
+    if (r) return r;
+    if (sfs.f_bsize <= 0 || sfs.f_blocks <= 0) return -19;
+#ifndef A7IV_TEST_MODE
+    /* Reject stale mountpoints that fell back onto tmpfs or ramfs */
+    if (sfs.f_type == 0x01021994L || sfs.f_type == 0x858458f6L) return -19;
+#endif
+    u64 avail = (u64)sfs.f_bsize * (u64)sfs.f_bavail;
+    if (avail < need_bytes) return -28; /* ENOSPC */
+
+    char bdir[256], probe[280];
+    if (join_path(bdir, sizeof(bdir), sd_base, "A7IV_BACKUP")) return -36;
+    r = sys_mkdirat(bdir, 0755);
+    if (r && r != -17) return r;
+    if (join_path(probe, sizeof(probe), bdir, ".a7iv_probe")) return -36;
+    i64 fd = sys_open(probe, A64_OPEN_TRUNC, 0644);
+    if (fd < 0) return fd;
+    i64 c = sys_close(fd);
+    sys_unlink(probe);
+    return c;
+}
+
+/* Stage 1: Scan /proc/self/mounts in reverse order (latest hotplug mount first) and verify. */
+static int find_mounted_sd(char *mp_out, u64 mp_cap, char *dev_out, u64 dev_cap,
+                           u64 need_bytes, i64 *best_err) {
     char pbuf[256];
     i64 n = read_file_all(PATH_MAP("/proc/self/mounts", pbuf), g_mounts_buf, sizeof(g_mounts_buf));
     if (n <= 0) return -19;
+
+    u32 count = 0;
     u64 at = 0;
-    while (at < (u64)n) {
+    while (at < (u64)n && count < SD_MAX_MOUNTS) {
         u64 end = at;
         while (end < (u64)n && g_mounts_buf[end] != '\n') end++;
         u64 p = at, fs[4], fl[4];
@@ -533,12 +620,12 @@ static int find_mounted_sd(char *mp_out, u64 cap) {
             fl[k] = p - fs[k];
             if (fl[k] == 0) { ok = 0; break; }
         }
-        if (ok && fl[0] < 64 && fl[1] < cap && is_card_fstype((const char *)(g_mounts_buf + fs[2]), fl[2])) {
+        if (ok && fl[0] < sizeof(g_sd_mounts[0].dev) && fl[1] < sizeof(g_sd_mounts[0].mp) &&
+            is_card_fstype((const char *)(g_mounts_buf + fs[2]), fl[2])) {
             char dev[64];
             mem_copy(dev, g_mounts_buf + fs[0], fl[0]);
             dev[fl[0]] = 0;
             if (is_external_card_dev(dev)) {
-                /* Check rw option */
                 int is_rw = 0;
                 u64 o = fs[3], oe = fs[3] + fl[3];
                 while (o < oe) {
@@ -548,64 +635,305 @@ static int find_mounted_sd(char *mp_out, u64 cap) {
                     o = c + 1;
                 }
                 if (is_rw) {
-                    mem_copy(mp_out, g_mounts_buf + fs[1], fl[1]);
-                    mp_out[fl[1]] = 0;
-                    return 0;
+                    mem_copy(g_sd_mounts[count].dev, dev, fl[0] + 1);
+                    mem_copy(g_sd_mounts[count].mp, g_mounts_buf + fs[1], fl[1]);
+                    g_sd_mounts[count].mp[fl[1]] = 0;
+                    count++;
                 }
             }
         }
         at = end + 1;
     }
+
+    for (u32 i = count; i > 0; i--) {
+        struct sd_mnt_entry *m = &g_sd_mounts[i - 1];
+        char mpb[256];
+        i64 vr = verify_sd_target(PATH_MAP(m->mp, mpb), need_bytes);
+        if (vr == 0) {
+            u64 ml = str_len(m->mp), dl = str_len(m->dev);
+            if (ml < mp_cap && dl < dev_cap) {
+                mem_copy(mp_out, m->mp, ml + 1);
+                mem_copy(dev_out, m->dev, dl + 1);
+                return 0;
+            }
+        } else {
+            diag_append_str("mnt:");
+            diag_append_str(m->dev);
+            diag_append_str("=");
+            diag_append_i64(vr);
+            diag_append_str(";");
+            if (vr == -28 || (vr == -30 && *best_err != -28)) *best_err = vr;
+        }
+    }
     return -19;
 }
 
-/* Try mounting first discovered SD/CFexpress partition from /proc/partitions onto sd_mnt. */
-static int try_mount_sd_partition(const char *sd_mnt, char *dev_used, u64 dev_cap) {
-    static const char *const fs_list[] = { "exfat", "texfat", "sdfat", "vfat" };
-    char pbuf[256];
-    i64 n = read_file_all(PATH_MAP("/proc/partitions", pbuf), g_mounts_buf, sizeof(g_mounts_buf));
-    if (n <= 0) return -19;
-    sys_mkdirat(sd_mnt, 0700);
+static int classify_ext_dev(const char *nm, u8 *kind_out, u8 *rank_out) {
+    u64 len = str_len(nm);
+    if (len < 3 || len > 20) return 0;
+    for (u64 i = 0; i < len; i++) {
+        char c = nm[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) return 0;
+    }
+    if (str_starts_with(nm, "mmcblk")) {
+        if (len < 7 || nm[6] < '0' || nm[6] > '9') return 0;
+        *rank_out = (u8)(nm[6] - '0');
+        int is_part = 0;
+        for (u64 i = 7; i + 1 < len; i++) {
+            if (nm[i] == 'p' && nm[i + 1] >= '0' && nm[i + 1] <= '9') { is_part = 1; break; }
+        }
+        *kind_out = is_part ? 3 : 1;
+        return 1;
+    }
+    if (str_starts_with(nm, "mmc")) {
+        if (len < 4 || nm[3] < 'a' || nm[3] > 'z') return 0;
+        *rank_out = (u8)(nm[3] - 'a');
+        if (len == 4) { *kind_out = 1; return 1; } /* mmca..mmce */
+        if (nm[len - 1] >= '0' && nm[len - 1] <= '9') { *kind_out = 3; return 1; } /* mmca1, mmcb1, mmcc1 */
+        if (len == 5 && nm[4] >= 'a' && nm[4] <= 'd') { *kind_out = 2; return 1; } /* mmcaa..mmcad, mmcba..mmcbd */
+        return 0;
+    }
+    if (str_starts_with(nm, "nvme")) {
+        if (len < 5 || nm[4] < '0' || nm[4] > '9') return 0;
+        *rank_out = (u8)(nm[4] - '0');
+        int is_part = 0;
+        for (u64 i = 5; i + 1 < len; i++) {
+            if (nm[i] == 'p' && nm[i + 1] >= '0' && nm[i + 1] <= '9') { is_part = 1; break; }
+        }
+        *kind_out = is_part ? 3 : 1;
+        return 1;
+    }
+    if (str_starts_with(nm, "sd")) {
+        if (nm[2] < 'a' || nm[2] > 'z') return 0;
+        *rank_out = (u8)(nm[2] - 'a');
+        if (len == 3) { *kind_out = 1; return 1; }
+        if (nm[len - 1] >= '0' && nm[len - 1] <= '9') { *kind_out = 3; return 1; }
+        return 0;
+    }
+    return 0;
+}
 
-    /* Two passes: pass 0 = numbered partitions (e.g. mmcaa1, nvme0n1p1), pass 1 = whole devices */
-    for (int pass = 0; pass < 2; pass++) {
+static void add_sd_cand(u32 *cnt, const char *nm) {
+    u8 kind = 0, rank = 0;
+    if (!classify_ext_dev(nm, &kind, &rank)) return;
+    for (u32 i = 0; i < *cnt; i++) {
+        if (str_eq(g_sd_cands[i].name, nm)) return;
+    }
+    if (*cnt >= SD_MAX_CANDS) return;
+    struct sd_cand *c = &g_sd_cands[(*cnt)++];
+    mem_zero(c, sizeof(*c));
+    mem_copy(c->name, nm, str_len(nm) + 1);
+    c->kind = kind;
+    c->letter_rank = rank;
+}
+
+static void collect_sd_cands(u32 *cnt) {
+    char pbuf[256];
+    /* Source A: /proc/partitions (skip #blocks == 0) */
+    i64 n = read_file_all(PATH_MAP("/proc/partitions", pbuf), g_mounts_buf, sizeof(g_mounts_buf));
+    if (n > 0) {
         u64 at = 0;
         while (at < (u64)n) {
             u64 end = at;
             while (end < (u64)n && g_mounts_buf[end] != '\n') end++;
-            /* Parse last whitespace-delimited token = device name */
-            u64 p = end;
-            while (p > at && (g_mounts_buf[p - 1] == ' ' || g_mounts_buf[p - 1] == '\t' || g_mounts_buf[p - 1] == '\r')) p--;
-            u64 tok_end = p;
-            while (p > at && g_mounts_buf[p - 1] != ' ' && g_mounts_buf[p - 1] != '\t') p--;
-            u64 len = tok_end - p;
-            if (len > 2 && len < 24) {
-                char nm[32];
-                mem_copy(nm, g_mounts_buf + p, len);
-                nm[len] = 0;
-                int is_ext = str_starts_with(nm, "mmc") || str_starts_with(nm, "nvme") || str_starts_with(nm, "sd");
-                if (is_ext && !str_starts_with(nm, "nflash") && !str_starts_with(nm, "cnflash")) {
-                    int has_part_digit = (nm[len - 1] >= '0' && nm[len - 1] <= '9');
-                    if ((pass == 0 && has_part_digit) || (pass == 1 && !has_part_digit)) {
-                        char dev_path[64];
-                        if (!join_path(dev_path, sizeof(dev_path), "/dev", nm)) {
-                            for (u32 f = 0; f < 4; f++) {
-                                /* MS_NOATIME (0x400) | MS_NODIRATIME (0x800) */
-                                i64 mr = sys_mount(dev_path, sd_mnt, fs_list[f], 0x0c00UL, 0);
-                                if (mr == 0) {
-                                    u64 dl = str_len(dev_path);
-                                    if (dl < dev_cap) mem_copy(dev_used, dev_path, dl + 1);
-                                    return 0;
-                                }
-                            }
-                        }
-                    }
+            u64 p = at, fs[4], fl[4];
+            int ok = 1;
+            for (int k = 0; k < 4; k++) {
+                while (p < end && (g_mounts_buf[p] == ' ' || g_mounts_buf[p] == '\t' || g_mounts_buf[p] == '\r')) p++;
+                fs[k] = p;
+                while (p < end && g_mounts_buf[p] != ' ' && g_mounts_buf[p] != '\t' && g_mounts_buf[p] != '\r') p++;
+                fl[k] = p - fs[k];
+                if (fl[k] == 0) { ok = 0; break; }
+            }
+            if (ok && g_mounts_buf[fs[0]] >= '0' && g_mounts_buf[fs[0]] <= '9' &&
+                fl[2] < 20 && fl[3] < 24) {
+                char blk_s[24], nm[24];
+                mem_copy(blk_s, g_mounts_buf + fs[2], fl[2]); blk_s[fl[2]] = 0;
+                mem_copy(nm, g_mounts_buf + fs[3], fl[3]); nm[fl[3]] = 0;
+                u64 blks = 0;
+                if (!parse_u64_dec(blk_s, &blks) && blks > 0) {
+                    add_sd_cand(cnt, nm);
                 }
             }
             at = end + 1;
         }
     }
+
+    /* Source B: /dev directory scan via getdents64 (fallback for missing /proc/partitions entries) */
+    i64 dfd = sys_open(PATH_MAP("/dev", pbuf), A64_OPEN_DIR, 0);
+    if (dfd >= 0) {
+        for (;;) {
+            i64 dn = sys_getdents64(dfd, g_dents_buf, sizeof(g_dents_buf));
+            if (dn <= 0) break;
+            u64 pos = 0;
+            while (pos + 20 <= (u64)dn) {
+                u16 reclen = (u16)g_dents_buf[pos + 16] | ((u16)g_dents_buf[pos + 17] << 8);
+                if (reclen < 20 || pos + reclen > (u64)dn) break;
+                const char *nm = (const char *)(g_dents_buf + pos + 19);
+                u64 max_n = (u64)(reclen - 19);
+                u64 nl = 0;
+                while (nl < max_n && nm[nl]) nl++;
+                if (nl > 0 && nl < max_n && nl < 24) {
+                    add_sd_cand(cnt, nm);
+                }
+                pos += reclen;
+            }
+        }
+        sys_close(dfd);
+    }
+}
+
+static u8 sniff_fs_hint(const u8 sec[512]) {
+    if (mem_eq(sec + 3, "EXFAT   ", 8)) return FS_HINT_EXFAT;
+    if (sec[510] == 0x55 && sec[511] == 0xAA) {
+        if (mem_eq(sec + 82, "FAT32", 5) || mem_eq(sec + 54, "FAT", 3)) return FS_HINT_FAT;
+        for (u32 i = 0; i < 4; i++) {
+            const u8 *e = sec + 446 + i * 16;
+            if (e[4] != 0 && (e[12] | e[13] | e[14] | e[15])) return FS_HINT_MBR;
+        }
+        if ((sec[0] == 0xEB || sec[0] == 0xE9) && sec[11] == 0 && sec[12] == 2 && sec[13] != 0) {
+            return FS_HINT_FAT;
+        }
+    }
+    return FS_HINT_RAW;
+}
+
+static void probe_sd_cands(u32 *cnt, int allow_rrpart) {
+    char dev_path[64], pbuf[256];
+    for (u32 i = 0; i < *cnt; i++) {
+        struct sd_cand *c = &g_sd_cands[i];
+        if (c->live) continue;
+        if (join_path(dev_path, sizeof(dev_path), "/dev", c->name)) continue;
+        i64 fd = sys_open(PATH_MAP(dev_path, pbuf), A64_OPEN_RO, 0);
+        if (fd < 0) continue;
+        u64 sz = 0;
+        if (get_block_size(fd, &sz, 0) == 0 && sz >= 512) {
+            u8 sec[512];
+            c->live = 1;
+            c->size_bytes = sz;
+            c->fs_hint = (pread_exact(fd, sec, 512, 0) == 0) ? sniff_fs_hint(sec) : FS_HINT_RAW;
+        }
+        sys_close(fd);
+    }
+
+    if (!allow_rrpart) return;
+    int did_rrpart = 0;
+    for (u32 i = 0; i < *cnt; i++) {
+        struct sd_cand *d = &g_sd_cands[i];
+        if (!d->live || d->kind != 1 || d->fs_hint != FS_HINT_MBR) continue;
+        int has_part = 0;
+        for (u32 j = 0; j < *cnt; j++) {
+            if (j != i && g_sd_cands[j].live && g_sd_cands[j].kind >= 2 &&
+                str_starts_with(g_sd_cands[j].name, d->name)) {
+                has_part = 1;
+                break;
+            }
+        }
+        if (!has_part && !join_path(dev_path, sizeof(dev_path), "/dev", d->name)) {
+            i64 fd = sys_open(PATH_MAP(dev_path, pbuf), A64_OPEN_RO, 0);
+            if (fd >= 0) {
+                if (sys_ioctl(fd, BLKRRPART, 0) == 0) did_rrpart = 1;
+                sys_close(fd);
+            }
+        }
+    }
+    if (did_rrpart) {
+        sys_nanosleep(0, 100000000L);
+        collect_sd_cands(cnt);
+        probe_sd_cands(cnt, 0);
+    }
+}
+
+static u32 cand_score(const struct sd_cand *c) {
+    if (!c->live) return 0;
+    return ((u32)c->kind << 16) | ((u32)c->letter_rank << 8) | (u32)c->fs_hint;
+}
+
+static const char *fs_hint_tag(u8 h) {
+    if (h == FS_HINT_FAT) return "FAT";
+    if (h == FS_HINT_EXFAT) return "exFAT";
+    if (h == FS_HINT_MBR) return "MBR";
+    return "RAW";
+}
+
+A64_NOINLINE void diag_append_cand(const struct sd_cand *c, const char *tag, i64 err) {
+    diag_append_str(c->name);
+    diag_append_str("(");
+    diag_append_i64((i64)(c->size_bytes >= 1048576UL ? (c->size_bytes >> 20) : (c->size_bytes >> 10)));
+    diag_append_str(c->size_bytes >= 1048576UL ? "M," : "K,");
+    diag_append_str(fs_hint_tag(c->fs_hint));
+    diag_append_str(tag);
+    diag_append_i64(err);
+    diag_append_str(");");
+}
+
+/* Stage 2: Probe, sort (partitions first, rollover C->B->A), mount & verify best SD/CFexpress card. */
+static i64 mount_best_sd_partition(const char *sd_mnt, char *dev_used, u64 dev_cap,
+                                   u64 need_bytes, u64 *flags_out) {
+    static const char *const fs_fat_first[]   = { "vfat", "msdos", "exfat", "texfat", "sdfat" };
+    static const char *const fs_exfat_first[] = { "exfat", "texfat", "sdfat", "vfat" };
+
+    u32 cnt = 0;
+    collect_sd_cands(&cnt);
+    probe_sd_cands(&cnt, 1);
+
+    /* Selection sort live candidates by descending score (C->B->A rollover priority) */
+    for (u32 i = 0; i < cnt; i++) {
+        u32 best = i;
+        u32 best_s = cand_score(&g_sd_cands[i]);
+        for (u32 j = i + 1; j < cnt; j++) {
+            u32 s = cand_score(&g_sd_cands[j]);
+            if (s > best_s) { best = j; best_s = s; }
+        }
+        if (best != i) {
+            struct sd_cand tmp = g_sd_cands[i];
+            g_sd_cands[i] = g_sd_cands[best];
+            g_sd_cands[best] = tmp;
+        }
+    }
+
+    sys_mkdirat(sd_mnt, 0700);
+    int seen_exfat = 0, seen_fat = 0, saw_enospc = 0, saw_erofs = 0;
+
+    for (u32 i = 0; i < cnt; i++) {
+        struct sd_cand *c = &g_sd_cands[i];
+        if (!c->live) break;
+        if (c->fs_hint == FS_HINT_EXFAT) seen_exfat = 1;
+        else if (c->fs_hint == FS_HINT_FAT) seen_fat = 1;
+
+        char dev_path[64];
+        if (join_path(dev_path, sizeof(dev_path), "/dev", c->name)) continue;
+
+        const char *const *fs_list = (c->fs_hint == FS_HINT_FAT) ? fs_fat_first : fs_exfat_first;
+        u32 fs_cnt = (c->fs_hint == FS_HINT_FAT) ? 5U : 4U;
+        i64 last_mr = -19;
+        int mounted = 0;
+        for (u32 f = 0; f < fs_cnt; f++) {
+            /* MS_NOATIME (0x400) | MS_NODIRATIME (0x800) */
+            i64 mr = sys_mount(dev_path, sd_mnt, fs_list[f], 0x0c00UL, 0);
+            if (mr == 0) { mounted = 1; break; }
+            last_mr = mr;
+        }
+        if (mounted) {
+            i64 vr = verify_sd_target(sd_mnt, need_bytes);
+            if (vr == 0) {
+                u64 dl = str_len(dev_path);
+                if (dl < dev_cap) mem_copy(dev_used, dev_path, dl + 1);
+                return 0;
+            }
+            if (vr == -28) saw_enospc = 1;
+            else if (vr == -30) saw_erofs = 1;
+            diag_append_cand(c, ",v=", vr);
+            sys_umount2(sd_mnt, 0);
+        } else {
+            diag_append_cand(c, ",m=", last_mr);
+        }
+    }
+
     sys_rmdir(sd_mnt);
+    if (seen_exfat && !seen_fat && !saw_enospc && !saw_erofs) *flags_out |= 0x10UL;
+    if (saw_enospc) return -28;
+    if (saw_erofs) return -30;
     return -19;
 }
 
@@ -642,14 +970,23 @@ static void handle_dump_to_sd(const struct rpc_req *req, struct rpc_resp *resp) 
     sd_root[0] = 0;
     sd_dev[0] = 0;
     int we_mounted = 0;
+    u64 need_bytes = total + 4UL * 1024UL * 1024UL;
+    g_sd_diag_len = 0;
+    g_sd_diag[0] = 0;
+    i64 stage1_err = -19;
 
-    if (find_mounted_sd(sd_root, sizeof(sd_root)) != 0) {
+    if (find_mounted_sd(sd_root, sizeof(sd_root), sd_dev, sizeof(sd_dev), need_bytes, &stage1_err) != 0) {
         if (join_path(sd_root, sizeof(sd_root), g_job_dir, "sd_mnt")) {
             sys_close(src_fd); resp->error = -36; return;
         }
-        if (try_mount_sd_partition(sd_root, sd_dev, sizeof(sd_dev)) != 0) {
+        i64 mr = mount_best_sd_partition(sd_root, sd_dev, sizeof(sd_dev), need_bytes, &resp->flags);
+        if (mr != 0) {
             sys_close(src_fd);
-            resp->error = -19; /* ENODEV: no writable SD card found */
+            if (mr == -19 && (stage1_err == -28 || stage1_err == -30)) mr = stage1_err;
+            if (g_sd_diag_len == 0) diag_append_str("none");
+            write_out_raw(g_sd_diag, g_sd_diag_len, resp);
+            publish_progress(req->seq, 90, 0, total, mr);
+            resp->error = mr;
             return;
         }
         we_mounted = 1;
@@ -659,20 +996,8 @@ static void handle_dump_to_sd(const struct rpc_req *req, struct rpc_resp *resp) 
     const char *sd_base = we_mounted ? sd_root : PATH_MAP(sd_root, sd_mapped);
     publish_progress(req->seq, 1, 0, total, 0);
 
-    /* Verify free space on SD card >= total + 4 MiB */
-    struct a64_statfs sfs;
-    if (!sys_statfs(sd_base, &sfs) && sfs.f_bsize > 0) {
-        u64 avail = (u64)sfs.f_bsize * (u64)sfs.f_bavail;
-        if (avail < total + 4UL * 1024UL * 1024UL) {
-            r = -28; /* ENOSPC */
-            goto cleanup_sd;
-        }
-    }
-
     char backup_dir[256], dst_tmp[300], dst_final[300], sha_path[300], fname[64], fname_tmp[72], fname_sha[72];
     if (join_path(backup_dir, sizeof(backup_dir), sd_base, "A7IV_BACKUP")) { r = -36; goto cleanup_sd; }
-    i64 mdr = sys_mkdirat(backup_dir, 0755);
-    if (mdr && mdr != -17) { r = mdr; goto cleanup_sd; }
 
     /* Build filenames: <target>.bin, <target>.bin.tmp, <target>.sha256 */
     u64 tl = str_len(req->target);
@@ -735,19 +1060,18 @@ static void handle_dump_to_sd(const struct rpc_req *req, struct rpc_resp *resp) 
     }
     sys_sync();
 
-    /* Publish logical SD path in out.bin (without overwriting resp->sha_a) */
-    char rel_info[160];
-    const char *pfx = "SD:/A7IV_BACKUP/";
-    u64 pl = str_len(pfx);
-    mem_copy(rel_info, pfx, pl);
-    mem_copy(rel_info + pl, fname, flen);
-    rel_info[pl + flen] = 0;
-    char otmp[160], odst[160];
-    if (!join_path(otmp, sizeof(otmp), g_job_dir, "out.tmp") &&
-        !join_path(odst, sizeof(odst), g_job_dir, "out.bin")) {
-        write_file_atomic(otmp, odst, rel_info, pl + flen, 0600, 0);
-        resp->data_len = pl + flen;
+    /* Publish device-qualified logical SD path in out.bin (without overwriting resp->sha_a) */
+    g_sd_diag_len = 0;
+    g_sd_diag[0] = 0;
+    if (sd_dev[0]) {
+        diag_append_str("SD(");
+        diag_append_str(sd_dev);
+        diag_append_str("):/A7IV_BACKUP/");
+    } else {
+        diag_append_str("SD:/A7IV_BACKUP/");
     }
+    diag_append_str(fname);
+    write_out_raw(g_sd_diag, g_sd_diag_len, resp);
 
     resp->extra1 = (i64)done;
     resp->flags = we_mounted ? 2 : 1;
